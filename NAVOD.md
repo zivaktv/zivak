@@ -1,0 +1,285 @@
+# Živák: podrobný návod
+
+Platí pro verzi 0.1.8. Živák je **prázdný přehrávač živé televize**. Neobsahuje ani nenabízí žádné kanály, playlisty, přístupy ani program. Vše je jen mezi Živákem, tebou a internetem. Co si tam nahraješ, na to budeš koukat. Používej jen zdroje, ke kterým máš právo.
+
+## Obsah
+
+1. [Instalace](#1-instalace)
+2. [První spuštění a přidání zdroje](#2-první-spuštění-a-přidání-zdroje)
+3. [Televizní program (XMLTV)](#3-televizní-program-xmltv)
+4. [Ovládání ovladačem](#4-ovládání-dálkovým-ovladačem)
+5. [Ovládání dotykem na telefonu](#5-ovládání-dotykem-na-telefonu)
+6. [Skupiny a kanály: co zobrazit a jak seřadit](#6-skupiny-a-kanály-co-zobrazit-a-jak-seřadit)
+7. [Úpravy jednoho kanálu](#7-úpravy-jednoho-kanálu)
+8. [Obraz na obrazovce](#8-obraz-na-obrazovce)
+9. [Zvuk a titulky](#9-zvuk-a-titulky)
+10. [Usínání](#10-usínání)
+11. [Přehled nastavení](#11-přehled-nastavení)
+12. [Časté dotazy a řešení potíží](#12-časté-dotazy-a-řešení-potíží)
+13. [Hlášení chyby](#13-hlášení-chyby)
+14. [Soukromí](#14-soukromí)
+
+---
+
+## 1. Instalace
+
+Živák se šíří **jen jako APK na GitHubu**, ne přes Google Play.
+
+1. Na stránce vydání stáhni `zivak-X.Y.Z.apk` a soubor `SHA256SUMS.txt`.
+2. Volitelně ověř, že se APK nezměnilo. Na Windows: `certutil -hashfile zivak-X.Y.Z.apk SHA256`. Výsledek musí být stejný jako v `SHA256SUMS.txt`.
+3. **Telefon:** otevři stažený soubor. Android se zeptá, jestli povolit instalaci z neznámých zdrojů pro aplikaci, ze které soubor otevíráš (prohlížeč, správce souborů). Povol to a dokonči instalaci.
+4. **Televize (Android TV, Google TV):** nejpohodlnější je soubor dostat na flashku nebo přes aplikaci pro přenos souborů a otevřít ho ve správci souborů na televizi. V nastavení televize je třeba povolit instalaci z neznámých zdrojů pro tuhle aplikaci.
+5. Aktualizace se instaluje přímo přes starou verzi. Zdroje a nastavení zůstanou.
+
+Požadavky: Android 6.0 a novější. Aplikaci pozná televize i telefon.
+
+## 2. První spuštění a přidání zdroje
+
+Při prvním spuštění je Živák prázdný a nabídne přidání zdroje. Později ho najdeš v **Nastavení, Moje zdroje**, nebo v rychlé nabídce (podrž OK, Zdroje).
+
+Zdroj je buď **playlist s kanály** (M3U nebo Xtream), nebo **televizní program** (XMLTV). Můžeš jich mít víc.
+
+### Playlist M3U
+1. **Přidat playlist M3U.**
+2. **Adresa:** zadej adresu playlistu (začíná `http://` nebo `https://`). Nebo vyber **Vybrat soubor místo adresy** a otevři soubor `.m3u` či `.m3u8` ze zařízení. Soubor musí zůstat na zařízení.
+3. **Uložit.** Živák stáhne a zpracuje kanály. Počkej, až se dole přestane ukazovat stahování.
+4. Nepovinně vyplň **Název** zdroje, ať se v nabídkách snadno poznáš.
+
+Živák umí běžné značky playlistu včetně identifikace přehrávače (`User-Agent`), referreru a časového posunu u jednotlivých kanálů. Filmy a seriály (VOD) z playlistu se vynechají, zůstává jen živé vysílání.
+
+### Xtream Codes
+1. **Přihlásit se přes Xtream Codes.**
+2. Vyplň **Server**, **Uživatel** a **Heslo**. Heslo zůstává jen v tomto zařízení.
+3. **Formát vysílání:** HLS (m3u8) je výchozí. Pokud některé kanály nejdou, zkus přepnout na TS.
+4. **Uložit.** Načtou se živé kanály a skupiny. Filmy a seriály Živák nepřehrává.
+
+### Soubor nejde vybrat
+Pokud televize nemá správce souborů, tlačítko to řekne. Použij v tom případě adresu.
+
+### Úprava a smazání zdroje
+Klepni na zdroj v **Moje zdroje**. Můžeš změnit adresu, název, přihlášení, program a posun času. **Smazat zdroj** smaže i jeho kanály, program a tvoje úpravy kanálů. Přepínačem **Zdroj je zapnutý / vypnutý** ho můžeš dočasně vypnout, aniž bys ho mazal.
+
+### Obnova
+Seznam kanálů a program se obnovují sami v intervalu z nastavení (6, 12 nebo 24 hodin). Hned jde obnovit v **Nastavení, Obnovit kanály a program teď**. Volitelně se obnoví i při každém spuštění.
+
+## 3. Televizní program (XMLTV)
+
+Program (EPG) není nutný, kanály fungují i bez něj.
+
+Zdroj programu může být:
+- uvedený přímo v playlistu (Živák ho najde sám),
+- **Xtream** poskytuje program ze serveru,
+- samostatný zdroj **Televizní program (adresa XMLTV)**. Adresa může končit `.xml` i `.xml.gz`.
+
+U zdroje můžeš v řádku **Program XMLTV** zadat vlastní adresu a v řádku **Program použít pro** určit, pro které zdroje playlistu se má použít. Ruční volba u kanálu má vždy přednost.
+
+**Jak Živák přiřazuje program ke kanálu:** nejdřív podle ruční volby u kanálu, potom podle značky `tvg-id`, nakonec podle podobnosti názvu. Když program nesedí, viz [řešení potíží](#12-časté-dotazy-a-řešení-potíží).
+
+Velké soubory programu se zpracovávají průběžně a ukládají se do zařízení, takže nezahltí paměť. Ukládají se jen pořady kanálů, které máš ve zdrojích.
+
+## 4. Ovládání dálkovým ovladačem
+
+### Při sledování
+| Tlačítko | Co udělá |
+|---|---|
+| Nahoru / Dolů | další / předchozí kanál |
+| Číslice, potom OK | přepne na kanál s tím číslem |
+| OK (krátce) | otevře seznam kanálů |
+| OK (podržet) | rychlá nabídka (program, zvuk, titulky, obraz, usínání, zdroje, nastavení) |
+| Doleva | seznam kanálů |
+| Doprava | program tohoto kanálu |
+| Info | podrobnosti o pořadu a streamu |
+| Červená nebo Guide | mřížka programu |
+| Zelená | seznam kanálů |
+| Žlutá | výběr zvukové stopy |
+| Modrá | titulky |
+| Menu nebo Settings | rychlá nabídka |
+| Poslední kanál | vrátí na předchozí kanál |
+| Play/Pauza | pozastaví nebo spustí |
+| Přetáčení zpět | o 10 sekund zpět (jen když to vysílání dovolí) |
+| Přetáčení vpřed | zpět na živé vysílání |
+| Zpět | zavře dialog, nebo se zeptá, jestli aplikaci ukončit |
+
+Tlačítka se liší podle ovladače. Co přesně ovladač posílá, uvidíš v **Nastavení, Diagnostika kláves**.
+
+### V seznamu kanálů
+- Nahoře je název skupiny. Šipkami doleva a doprava na tomto řádku, nebo **žlutým tlačítkem**, měníš skupinu: Všechny, Oblíbené, Naposledy a skupiny z tvých zdrojů.
+- **Zelená** nebo **Info** nastaví vyhledávání. Piš část názvu.
+- **Červená** otevře mřížku programu, **modrá** nastavení.
+- OK na kanálu ho přehraje.
+- Podržení OK nebo tlačítko Menu otevře **možnosti kanálu** (viz další kapitola).
+- Na řádku kanálu: doprava program kanálu, doleva zpět k videu.
+
+### V mřížce programu
+- Šipky se pohybují po kanálech a pořadech.
+- **Žlutá** nebo kanál mínus: den zpět. **Modrá** nebo kanál plus: den dopředu. **Červená**: teď.
+- OK přehraje vybraný kanál.
+- V rohu se může ukazovat náhled kanálu (jde vypnout v nastavení).
+
+## 5. Ovládání dotykem na telefonu
+
+| Gesto | Co udělá |
+|---|---|
+| Klepnutí | ukáže informační lištu s pořadem |
+| Druhé klepnutí, dokud je lišta vidět | otevře seznam kanálů |
+| Podržení prstu | rychlá nabídka |
+| Dvojité klepnutí | přepne mezi celým obrazem a tvým posledním nastavením obrazu |
+| Dva prsty od sebe nebo k sobě | přiblíží nebo oddálí obraz, poměr stran se nemění |
+
+V seznamu a v mřížce programu se posouvá prstem. Šipky `‹` a tlačítka jsou klepací.
+
+## 6. Skupiny a kanály: co zobrazit a jak seřadit
+
+Máš-li víc zdrojů nebo velký playlist, nastav si, co chceš vidět.
+
+Cesta: **Nastavení, Co zobrazit**, nebo u zdroje **Co z něj zobrazit**.
+
+1. Vyber zdroj. Vidíš jeho skupiny, u každé „kolik z kolika kanálů je zapnuto“.
+2. **OK** na skupině ji zapne nebo vypne (zaškrtávací políčko).
+3. **Doprava** (nebo `›`) otevře kanály ve skupině. Tam je zapínáš a vypínáš po jednom.
+4. **Zobrazit vše**, **Skrýt vše** a **Hledat** pracují s celým seznamem, nebo jen s nalezenými položkami.
+5. **Nové skupiny rovnou zobrazit** určuje, co se stane se skupinou, kterou zdroj přidá později. Dnešní skupiny to nemění.
+
+Skupiny stejného jména z více zdrojů jsou při sledování sloučené do jedné.
+
+### Pořadí skupin
+V seznamu skupin stiskni **Řadit**.
+- **Ovladač:** OK na skupině ji uchopí, šipky nahoru a dolů ji posouvají, OK ji pustí. Zpět nejdřív skupinu pustí, potom ukončí řazení.
+- **Telefon:** šipky ▲ ▼ u každé skupiny.
+- **Seřadit A až Z** seřadí všechny skupiny abecedně. **Pořadí ze zdroje** vrátí původní.
+
+Pořadí skupin je společné pro všechny zdroje a projeví se i v seznamu kanálů při sledování.
+
+### Pořadí kanálů
+- **Nastavení, Řazení kanálů:** podle zdroje, nebo podle abecedy.
+- Ruční pořadí: v seznamu kanálů podrž OK na kanálu a vyber **Posunout o místo výš** nebo **níž**. Posouvá se v rámci právě zobrazené skupiny.
+- **Zrušit ruční pořadí kanálů** vrátí všechno do výchozího stavu.
+
+### Oblíbené a skryté
+- Oblíbený kanál se označí v možnostech kanálu a je vidět ve skupině **Oblíbené**.
+- Skrytý kanál zmizí ze seznamů. Vrátíš ho v **Nastavení, Skryté kanály**.
+- **Naposledy** je skupina naposledy sledovaných kanálů. Řadí se sama.
+
+## 7. Úpravy jednoho kanálu
+
+V seznamu kanálů podrž OK (nebo Menu) na kanálu. Možnosti:
+
+- **Program kanálu:** pořady na další dny.
+- **Přejmenovat:** přepíše název jen v Živákovi.
+- **Posunout o místo výš / níž:** ruční pořadí.
+- **Program (EPG):** automaticky, bez programu, nebo ručně vybraný z nabídky programu. Použij, když automatika nepřiřadí správný program.
+- **Posun času programu:** po krocích ±30 minut. Použij, když program sedí, ale je o hodinu jinde (časové pásmo poskytovatele).
+- **Dekodér:** přepínač hardwarový a softwarový. Pomůže u kanálu, kde není obraz nebo zvuk, ale jinde vše funguje.
+- **Přidat do oblíbených** a **Skrýt kanál** (skrytý kanál vrátíš v Nastavení, Skryté kanály).
+
+Posun času jde nastavit i celému zdroji (v úpravě zdroje, **Posun programu**).
+
+## 8. Obraz na obrazovce
+
+Přepíná se v **Nastavení, Obraz na obrazovce**, v rychlé nabídce, nebo dvojitým klepnutím na telefonu.
+
+| Režim | Popis |
+|---|---|
+| celý obraz | nic se neořízne ani nezdeformuje, na telefonu jsou černé pruhy po stranách |
+| napůl (vyplní displej) | výchozí. Na širším displeji lehce ořízne nahoře a dole a lehce roztáhne, aby byl displej plný. Na televizi 16:9 beze změny |
+| bez černých pruhů | Živák změří černé pruhy přímo ve vysílání a obraz o ně zvětší, ale jen tolik, aby se nic z obrazu neořízlo. Zvětšení přijde za pár sekund po ověření |
+| přiblížit | obraz vyplní celou plochu a ořízne kraje, bez deformace |
+| vlastní (prsty) | přiblížení dvěma prsty. Zapamatuje se |
+
+Na televizi 16:9 se většina režimů neprojeví, protože obraz už plní celou obrazovku.
+
+Další věci v **Nastavení, Přehrávání**:
+- **Automatická snímková frekvence (AFR):** televize se pokusí přepnout na frekvenci obrazu vysílání.
+- **Vyrovnávací paměť:** větší paměť pomůže u slabého internetu a nestabilních streamů, ale přepnutí kanálu trvá déle.
+- **Průchod zvuku (soundbar Dolby/DTS):** pošle zvuk soundbaru beze změny. Vypni, pokud zvuk nejde, nebo chceš běžný stereo zvuk.
+- **Při otevření seznamu zastavit video:** šetří data a výkon při procházení.
+
+## 9. Zvuk a titulky
+
+- **Zvuk (stopa):** žlutá, nebo v rychlé nabídce. Vyber jazyk a formát, pokud jich vysílání nabízí víc.
+- **Titulky:** modrá, nebo v rychlé nabídce. Zapneš či vypneš a vybereš jazyk.
+- **Vzhled titulků** v Nastavení, Vzhled: výška, barva a pozadí (bez pozadí s obrysem, poloprůhledné, černé).
+
+## 10. Usínání
+
+V rychlé nabídce nebo v **Nastavení, Spustit usínání**: za 15, 30, 45, 60 nebo 90 minut, případně **do konce pořadu**. Na konci se obraz a zvuk postupně ztlumí, délku nastavíš v **Délce stmívání**. Libovolné tlačítko během stmívání usínání prodlouží o 15 minut. Po vypnutí obrazovky ji libovolné tlačítko probudí.
+
+## 11. Přehled nastavení
+
+**Zdroje:** moje zdroje, obnovit teď, interval obnovy, obnova při spuštění, identifikace přehrávače (User-Agent: Živák, jako VLC, vlastní).
+
+**Přehrávání:** obraz na obrazovce, vyrovnávací paměť, AFR, průchod zvuku, zastavení videa v seznamu.
+
+**Televizní program:** kolik dnů dopředu stahovat, jak dlouho uchovat zpětně, náhled kanálu v mřížce.
+
+**Vzhled:** velikost písma, titulky (výška, barva, pozadí), průhlednost panelu, hodiny v rohu.
+
+**Kanály:** co zobrazit, skryté kanály, řazení kanálů, zrušení ručního pořadí.
+
+**Usínání:** spuštění a délka stmívání.
+
+**O aplikaci:** diagnostika kláves, záznam událostí (log), informace o verzi, **Smazat všechna data** (zdroje, hesla, oblíbené, program i nastavení, nejde vrátit).
+
+## 12. Časté dotazy a řešení potíží
+
+**Kde seženu playlist nebo přístup?**
+Živák žádný nenabízí a nedoporučuje. Zdroje si každý obstarává sám a používá jen ty, ke kterým má právo. Odkazy na playlisty a přístupy se ve veřejných kanálech Živáka nesdílejí.
+
+**Po přidání zdroje nejsou žádné kanály.**
+Počkej, až dokončí stahování. Zkontroluj adresu a připojení. Pokud je seznam velký, může zpracování trvat déle. Pokud se zobrazí „Všechny kanály jsou skryté“, otevři **Co zobrazit** a skupiny zapni.
+
+**Kanál nehraje, zobrazí chybu nebo se jen točí kolečko.**
+- Zkus jiný kanál stejného zdroje. Pokud nejde nic, problém je v zdroji nebo připojení.
+- U kanálu zkus **Dekodér: softwarový**.
+- U zdroje Xtream zkus přepnout **Formát vysílání** na TS.
+- Zvětši **Vyrovnávací paměť**.
+- Některé zdroje vyžadují jinou identifikaci přehrávače: **Nastavení, Identifikace přehrávače**, zkus „Jako VLC“.
+- Streamy chráněné DRM Živák nepřehraje.
+
+**Obraz je, ale není slyšet zvuk (nebo naopak).**
+Vyber jinou zvukovou stopu (žlutá). Zkus vypnout **Průchod zvuku**. U kanálu zkus softwarový dekodér.
+
+**Program (EPG) chybí nebo patří jinému kanálu.**
+V možnostech kanálu otevři **Program (EPG)** a vyber správný ručně, nebo **Bez programu**. Zkontroluj, že máš program přidaný jako zdroj a v řádku **Program použít pro** je správný zdroj.
+
+**Program je o hodinu posunutý.**
+V možnostech kanálu nebo u zdroje nastav **Posun času programu** (±30 minut).
+
+**Po obnově jsem přišel o oblíbené nebo pořadí.**
+Oblíbené, přejmenování a pořadí se ukládají u kanálu. Pokud poskytovatel kanál změní, může ho Živák brát jako nový.
+
+**Obraz je zdeformovaný nebo oříznutý.**
+Změň **Obraz na obrazovce**. „Celý obraz“ nic neořízne ani nedeformuje.
+
+**Zvuk jiných aplikací mlčí po odchodu z Živáka.**
+Od verze 0.1.4 se při odchodu z aplikace přehrávání uvolní. Pokud to u tebe nastane, nainstaluj poslední vydání.
+
+**Ovladač nedělá, co čekám.**
+V **Nastavení, Diagnostika kláves** uvidíš, co ovladač posílá. Pošli to do hlášení chyby.
+
+**Chci všechno smazat a začít znovu.**
+**Nastavení, Smazat všechna data.** Smažou se zdroje včetně hesel, oblíbené, program a nastavení. Nejde to vrátit.
+
+**Je Živák na Google Play?**
+Není a nebude. Šíří se jen na GitHubu.
+
+## 13. Hlášení chyby
+
+Pomoz tím, že napíšeš:
+1. verzi Živáka (Nastavení, O aplikaci Živák),
+2. zařízení (televize nebo telefon, model, verze Androidu),
+3. co jsi dělal a co se stalo,
+4. případně **záznam událostí**: Nastavení, Záznam událostí, **Sdílet** nebo **Uložit do Stažených**. Živák z záznamu odstraňuje adresy a přihlašovací údaje, přesto si ho před odesláním prohlédni.
+
+**Nikdy nepiš do veřejného hlášení odkazy na svoje zdroje ani přihlašovací údaje.** Hlášení, která je obsahují, se mažou.
+
+## 14. Soukromí
+
+- Živák nemá žádný vlastní server a neposílá nikam žádné údaje.
+- Připojuje se jen k adresám, které zadáš ty, nebo které obsahuje tvůj playlist.
+- Zdroje, hesla, oblíbené a program zůstávají v tomto zařízení. **Smazat všechna data** je odstraní.
+- Aplikace neobsahuje reklamy ani analytiku.
+
+---
+
+Živák je svobodný software pod licencí GNU GPL v3. Zdrojové kódy a vydání jsou na GitHubu.

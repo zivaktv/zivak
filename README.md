@@ -22,13 +22,15 @@ Jednoduchý přehrávač živé televize pro Android TV, Google TV a telefony s 
 1. Nainstaluj APK z [vydání](https://github.com/zivaktv/zivak/releases).
 2. Při prvním spuštění vyber **Přidat playlist M3U** nebo **Přihlásit se přes Xtream Codes**.
 3. Zadej adresu (nebo vyber soubor) od svého poskytovatele. Program XMLTV můžeš přidat jako další zdroj nebo ho zadat u playlistu.
-4. V **Nastavení, Moje zdroje** si u každého zdroje nastavíš **Co z něj zobrazit**: skupiny, kanály a jejich pořadí.
+4. V **Nastavení, Moje zdroje** si u každého zdroje nastavíš **Co z něj zobrazit**: skupiny, kanály a pořadí skupin.
 
 ## Ovládání
 
-**Dálkový ovladač:** OK otevře seznam kanálů, držení OK nabídku kanálu, šipky vlevo a vpravo mění skupinu, barevná tlačítka odpovídají nápovědě na obrazovce, číselné klávesy přepínají kanály.
+**Dálkový ovladač při sledování:** nahoru a dolů přepíná kanály, číslice a OK přepnou na zadané číslo, OK otevře seznam kanálů, podržení OK rychlou nabídku, doprava ukáže program kanálu, červená mřížku programu, žlutá zvuk a modrá titulky.
 
 **Telefon:** klepnutí ukáže informační lištu, druhé klepnutí seznam kanálů, dlouhé podržení rychlou nabídku, dvojité klepnutí přepne celý obraz a tvoje nastavení obrazu, dva prsty obraz přiblíží.
+
+Kompletní popis všech funkcí je v [podrobném návodu](NAVOD.md).
 
 ## Instalace mimo Google Play
 
