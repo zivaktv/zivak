@@ -8,7 +8,8 @@ Jednoduchý přehrávač živé televize pro Android TV, Google TV a telefony s 
 
 ## Co umí
 
-- Přehrává živé vysílání z tvého zdroje: **playlist M3U** (adresa nebo soubor), **Xtream Codes** (jen živá televize, bez filmů a seriálů) a **program XMLTV**.
+- Přehrává živé vysílání z tvého zdroje: **playlist M3U** (adresa nebo soubor), **Xtream Codes** (živá televize a u každého zdroje volitelně i filmy a seriály ze serveru) a **program XMLTV**.
+- Filmy a seriály z Xtream: procházení podle kategorií, vyhledávání, pokračování od místa přerušení a vlastní seznamy (oblíbené, ke shlédnutí, shlédnuto). Funkce je ve výchozím stavu vypnutá a zapíná se u každého zdroje zvlášť. Nic se nenačítá z žádných jiných databází, jen ze serveru, který si sám zadáš.
 - Všechno se stahuje a zpracovává přímo v aplikaci, žádný server. Program se ukládá do telefonu nebo televize, i velké soubory.
 - Víc zdrojů najednou. Z každého si vybereš skupiny a kanály, které chceš vidět, a skupiny si seřadíš po svém.
 - Přehled programu (mřížka), informační lišta, oblíbené kanály, poslední kanály, vyhledávání, přejmenování kanálů, ruční posun programu.
@@ -38,13 +39,13 @@ Kompletní popis všech funkcí je v [podrobném návodu](NAVOD.md).
 
 - **Televize:** v nastavení povol instalaci z neznámých zdrojů pro aplikaci, kterou APK otevíráš (správce souborů nebo prohlížeč).
 - **Telefon:** při instalaci povol neznámé zdroje pro danou aplikaci. Google chystá ověřování vývojářů i u aplikací mimo Play, takže může být na některých telefonech potřeba pokročilejší postup instalace. Aktuální stav hledej v dokumentaci svého zařízení a Googlu.
-- **Ověření souboru:** u každého vydání je soubor `SHA256SUMS.txt`. Kontrolní součet APK zjistíš na Windows příkazem `certutil -hashfile zivak-0.1.8.apk SHA256` a porovnáš ho. APK je podepsané klíčem s otiskem SHA-256 certifikátu:
+- **Ověření souboru:** u každého vydání je soubor `SHA256SUMS.txt`. Kontrolní součet APK zjistíš na Windows příkazem `certutil -hashfile zivak-0.2.4.apk SHA256` a porovnáš ho. APK je podepsané klíčem s otiskem SHA-256 certifikátu:
   `10:EB:31:E7:85:ED:99:D9:9F:98:DB:17:A3:4B:F2:21:BE:91:51:A9:18:3A:04:D0:C9:C4:01:3E:C0:7C:C1:53`
 
 ## Co Živák nedělá
 
 - Nenabízí, nehledá ani nedoporučuje žádný obsah ani poskytovatele.
-- Nepřehrává filmy ani seriály z Xtream (jen živou televizi).
+- Nenačítá plakáty, popisy ani hodnocení z žádných externích databází. Filmy a seriály ukazuje jen tak, jak je pošle tvůj Xtream server.
 - Neobchází žádnou ochranu obsahu. Streamy chráněné DRM se nepřehrají.
 
 ## Sestavení ze zdrojových kódů
@@ -59,8 +60,8 @@ Bez souboru `keystore.properties` vznikne nepodepsané APK. Vlastní podpisový 
 
 ## Licence
 
-Živák je svobodný software pod licencí **GNU GPL v3**. Můžeš ho používat, studovat, upravovat a šířit, ale upravenou verzi musíš šířit pod stejnou licencí a se zdrojovými kódy. Plné znění je v souboru [LICENSE](LICENSE). Použité knihovny (Media3, Jetpack Compose, OkHttp, Coil) jsou pod licencí Apache 2.0.
+Živák je svobodný software pod licencí **GNU GPL v3**. Můžeš ho používat, studovat, upravovat a šířit, ale upravenou verzi musíš šířit pod stejnou licencí a se zdrojovými kódy. Plné znění je v souboru [LICENSE](LICENSE). Použité knihovny (Media3, Jetpack Compose, OkHttp, Coil) jsou pod licencí Apache 2.0. Pro zvuk AC3, E-AC3 a DTS na zařízeních bez vlastního dekodéru je přibalený softwarový dekodér FFmpeg pro Media3 (balíček `org.jellyfin.media3:media3-ffmpeg-decoder`, FFmpeg je pod licencí LGPL).
 
 ## English summary
 
-Živák is an empty live-TV player for Android TV, Google TV and Android phones. It ships with no channels, playlists or program guides: you add your own M3U, Xtream (live only) or XMLTV source, and everything is processed on your device with no server. Use only sources you have the right to use. GPL v3, distributed as an APK on GitHub only.
+Živák is an empty live-TV player for Android TV, Google TV and Android phones. It ships with no channels, playlists or program guides: you add your own M3U, Xtream (live TV, optional movies and series from your own server) or XMLTV source, and everything is processed on your device with no server. Use only sources you have the right to use. GPL v3, distributed as an APK on GitHub only.

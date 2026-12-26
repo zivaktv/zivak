@@ -1,6 +1,6 @@
 # Živák: podrobný návod
 
-Platí pro verzi 0.1.8. Živák je **prázdný přehrávač živé televize**. Neobsahuje ani nenabízí žádné kanály, playlisty, přístupy ani program. Vše je jen mezi Živákem, tebou a internetem. Co si tam nahraješ, na to budeš koukat. Používej jen zdroje, ke kterým máš právo.
+Platí pro verzi 0.2.4. Živák je **prázdný přehrávač živé televize**. Neobsahuje ani nenabízí žádné kanály, playlisty, přístupy ani program. Vše je jen mezi Živákem, tebou a internetem. Co si tam nahraješ, na to budeš koukat. Používej jen zdroje, ke kterým máš právo.
 
 ## Obsah
 
@@ -45,13 +45,23 @@ Zdroj je buď **playlist s kanály** (M3U nebo Xtream), nebo **televizní progra
 3. **Uložit.** Živák stáhne a zpracuje kanály. Počkej, až se dole přestane ukazovat stahování.
 4. Nepovinně vyplň **Název** zdroje, ať se v nabídkách snadno poznáš.
 
-Živák umí běžné značky playlistu včetně identifikace přehrávače (`User-Agent`), referreru a časového posunu u jednotlivých kanálů. Filmy a seriály (VOD) z playlistu se vynechají, zůstává jen živé vysílání.
+Živák umí běžné značky playlistu včetně identifikace přehrávače (`User-Agent`), referreru a časového posunu u jednotlivých kanálů. Filmy a seriály z playlistu M3U se vynechají, zůstává jen živé vysílání. Filmy a seriály umí Živák jen u zdroje Xtream.
 
 ### Xtream Codes
 1. **Přihlásit se přes Xtream Codes.**
 2. Vyplň **Server**, **Uživatel** a **Heslo**. Heslo zůstává jen v tomto zařízení.
 3. **Formát vysílání:** HLS (m3u8) je výchozí. Pokud některé kanály nejdou, zkus přepnout na TS.
-4. **Uložit.** Načtou se živé kanály a skupiny. Filmy a seriály Živák nepřehrává.
+4. **Uložit.** Načtou se živé kanály a skupiny.
+5. Chceš-li i filmy a seriály, otevři zdroj v **Moje zdroje** a zapni **Filmy a seriály ze serveru**. Je to nastavení každého zdroje zvlášť a ve výchozím stavu je vypnuté.
+
+### Filmy a seriály (jen Xtream)
+- Otevři je z rychlé nabídky (**Filmy a seriály**), z **Nastavení** nebo tlačítkem **Filmy** v seznamu kanálů. Máš-li víc Xtream zdrojů se zapnutou funkcí, přepínáš mezi nimi v horní liště.
+- Vlevo jsou kategorie tak, jak je pošle server. Je tam i **Naposledy** a **Hledat**. Seriály mají seznam dílů po sezónách.
+- Při přehrávání: šipky doleva a doprava ±10 s (podržení ±30 s), nahoru a dolů ±1 minuta, OK pauza, červená mění režim obrazu, žlutá zvuk a modrá titulky. Na telefonu je ovládání dotykem s posuvníkem a tlačítky. Režim obrazu a přiblížení prsty fungují stejně jako u živé televize.
+- Živák si pamatuje místo, kde jsi skončil, a při dalším spuštění nabídne **Pokračovat od**. Další díl seriálu se spustí sám.
+- **Oblíbené, Ke shlédnutí, Shlédnuto:** u filmu nebo seriálu podrž OK (na telefonu dlouhé klepnutí) a vyber seznam. U dílu seriálu jde označit shlédnuto dlouhým klepnutím. Dokoukaný film nebo díl se označí sám.
+- Plakáty a údaje bere Živák jen ze serveru, který jsi zadal. Z žádných jiných databází se nic nenačítá.
+- Když film nemá zvuk: zkontroluj řádek **Zvuk** nahoře v přehrávači (typ stopy) a v dialogu **Zvuk** zkus vypnout **Průchod zvuku**. Zvuk AC3, E-AC3 a DTS umí Živák dekódovat sám, jen to může zatížit slabší zařízení.
 
 ### Soubor nejde vybrat
 Pokud televize nemá správce souborů, tlačítko to řekne. Použij v tom případě adresu.
