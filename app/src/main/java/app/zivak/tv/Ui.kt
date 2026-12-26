@@ -228,6 +228,7 @@ private fun RootInner(m: Model) {
             Mode.LIST -> ChannelList(m)
             Mode.SETTINGS -> SettingsScreen(m)
             Mode.GUIDE -> GuideScreen(m)
+            Mode.VOD -> VodScreen(m)
             else -> {}
         }
         m.dialog?.let { Dialogs(m, it) }
@@ -376,6 +377,7 @@ private fun ChannelList(m: Model) {
         Spacer(Modifier.height(6.dp))
         Row(Modifier.fillMaxWidth()) {
             Box(Modifier.weight(1f).padding(end = 4.dp)) { SideBtn("Program") { m.openGuide() } }
+            if (m.vodSources.isNotEmpty()) Box(Modifier.weight(1f).padding(horizontal = 2.dp)) { SideBtn("Filmy") { m.openVod() } }
             Box(Modifier.weight(1f).padding(start = 4.dp)) { SideBtn("Nastavení") { m.openSettings() } }
         }
         var sf by remember { mutableStateOf(false) }
@@ -466,6 +468,7 @@ private fun SettingsScreen(m: Model) {
     val rows = buildList<Triple<String, String, (() -> Unit)?>> {
         add(Triple("#Zdroje", "", null))
         add(Triple("Moje zdroje (playlisty a přihlášení)", "${m.sources.size}") { m.dialog = Dlg.Sources })
+        if (m.sources.any { it.kind == Kind.XTREAM }) add(Triple("Filmy a seriály (Xtream)", if (m.vodSources.isEmpty()) "zapneš u zdroje" else "${m.vodSources.size} zdrojů") { m.openVod() })
         add(Triple("Obnovit kanály a program teď", m.busy) { m.refreshNow() })
         add(Triple("Interval obnovy", "každých ${m.refreshHours} h") { m.cycleRefreshHours() })
         add(Triple("Obnovit při každém spuštění", onOff(m.refreshOnStart)) { m.toggleRefreshOnStart() })
@@ -726,12 +729,12 @@ private fun GCell(c: Ch, p: Prog?, title: String, widthMin: Float, requester: Bo
 
 // ---------- dialogy ----------
 @Composable
-internal fun Popup(title: String, onClose: () -> Unit, width: Dp = 560.dp, scroll: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
+internal fun Popup(title: String, onClose: () -> Unit, width: Dp = 560.dp, scroll: Boolean = true, content: @Composable ColumnScope.() -> Unit) {
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Column(Modifier.padding(vertical = 18.dp).widthIn(max = width).fillMaxWidth(0.95f).clip(RoundedCornerShape(16.dp)).background(Color(0xFF1B2029)).padding(24.dp)) {
             Text(title, color = Accent, fontSize = 22.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Spacer(Modifier.height(14.dp))
-            if (scroll) Column(Modifier.verticalScroll(rememberScrollState())) { content() } else content()
+            if (scroll) Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) { content() } else content()
         }
     }
 }
@@ -799,7 +802,28 @@ private fun Dialogs(m: Model, d: Dlg) {
             { m.rename(d.ch, it); m.dialog = Dlg.Options(d.ch) }, { m.dialog = Dlg.Options(d.ch) }, "Přejmenovat kanál")
         is Dlg.EpgPick -> EpgPicker(m, d.ch)
         is Dlg.Epg -> EpgDialog(m, d.ch)
+        is Dlg.VodStart -> Popup(d.title, close) {
+            Btn("Pokračovat od ${if (d.pos >= 3600000) "%d:%02d:%02d".format(d.pos / 3600000, d.pos / 60000 % 60, d.pos / 1000 % 60) else "%d:%02d".format(d.pos / 60000, d.pos / 1000 % 60)}", first = true) { m.vodStartChoice(false) }
+            Btn("Od začátku") { m.vodStartChoice(true) }
+            Btn("Zrušit") { close() }
+        }
+        is Dlg.VodItemMenu -> Popup(d.item.name, close) {
+            Btn(if (m.vodHas(0, d.item)) "Odebrat z oblíbených" else "Přidat do oblíbených", first = true) { m.vodToggle(0, d.item); close() }
+            Btn(if (m.vodHas(1, d.item)) "Odebrat z „Ke shlédnutí“" else "Přidat do „Ke shlédnutí“") { m.vodToggle(1, d.item); close() }
+            Btn(if (m.vodHas(2, d.item)) "Označit jako neshlédnuté" else "Označit jako shlédnuté") { m.vodToggle(2, d.item); close() }
+            Btn("Zavřít") { close() }
+        }
+        Dlg.VodSearch -> TextInput(m.vodSearch, "Hledá se v názvech ze serveru (celý katalog)", { m.dialog = null; m.runVodSearch(it) }, { m.dialog = null }, "Hledat film nebo seriál")
         Dlg.Quick -> Popup("Živák", close, scroll = true) {
+            if (m.vodNow != null) {
+                Btn("Zvuk (stopa)", first = true) { m.dialog = Dlg.Audio }
+                Btn("Titulky") { m.dialog = Dlg.Subs }
+                Btn("Obraz: ${ZOOM_NAMES[m.zoom.coerceIn(0, 4)]}") { m.cycleZoom() }
+                Btn("Průchod zvuku (soundbar): ${if (m.passthrough) "zapnuto" else "vypnuto"}") { m.togglePassthrough(); close() }
+                Btn("Ukončit přehrávání") { close(); m.vodBack() }
+                Btn("Zavřít") { close() }
+                return@Popup
+            }
             val has = m.channels.isNotEmpty()
             if (has) {
                 Btn("Program kanálu", first = true) { m.current?.let { m.openEpg(it) } }
@@ -810,6 +834,7 @@ private fun Dialogs(m: Model, d: Dlg) {
                 Btn("Obraz: ${ZOOM_NAMES[m.zoom.coerceIn(0, 4)]}") { m.cycleZoom() }
                 Btn("Usínání${if (m.sleepEnd > 0) " (běží)" else ""}") { m.dialog = Dlg.Sleep }
             }
+            if (m.sources.any { it.kind == Kind.XTREAM }) Btn("Filmy a seriály") { m.openVod() }
             Btn("Zdroje", first = !has) { m.dialog = Dlg.Sources }
             if (m.sources.isNotEmpty()) Btn("Co zobrazit") { m.openPick() }
             Btn("Nastavení") { m.openSettings() }
@@ -889,6 +914,8 @@ private fun TrackDialog(m: Model, title: String, type: Int) {
     Popup(title, { m.dialog = null }) {
         if (opts.isEmpty()) Text("Žádné další stopy.", color = Dim, fontSize = 18.sp)
         opts.forEachIndexed { i, o -> Btn((if (o.selected) "> " else "   ") + o.label, first = i == 0) { o.pick(); m.dialog = null } }
+        if (type == androidx.media3.common.C.TRACK_TYPE_AUDIO && m.vodNow != null)
+            Btn("Průchod zvuku (soundbar): ${if (m.passthrough) "zapnuto" else "vypnuto"}  (přepnutí přehrávání krátce přeruší)") { m.togglePassthrough(); m.dialog = null }
         Btn("Zavřít", first = opts.isEmpty()) { m.dialog = null }
     }
 }

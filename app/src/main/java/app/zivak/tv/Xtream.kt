@@ -8,7 +8,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-/** Prihlaseni Xtream Codes. Cte se jen ziva televize, filmy a serialy se vubec nestahuji. */
+/** Prihlaseni Xtream Codes. Filmy a serialy se cti jen kdyz je uzivatel u zdroje zapne, a jen ze serveru, ktery si zadal sam. */
 object Xtream {
     private fun enc(s: String) = URLEncoder.encode(s, "UTF-8").replace("+", "%20")
     private fun auth(s: Source) = "username=${enc(s.user)}&password=${enc(s.pass)}"
@@ -70,7 +70,7 @@ object Xtream {
     }
 
     fun categories(i: InputStream): Map<String, String> = json(i) { r ->
-        val m = HashMap<String, String>()
+        val m = LinkedHashMap<String, String>()
         if (r.peek() != JsonToken.BEGIN_ARRAY) return@json m
         r.beginArray()
         while (r.hasNext()) {
@@ -96,4 +96,65 @@ object Xtream {
         r.endArray()
         out.distinctBy { it.key }
     }
+
+    // ---------- filmy a serialy (jen kdyz je uzivatel u zdroje zapne; nic se nebere z jinych databazi) ----------
+    data class VodCat(val id: String, val name: String)
+    data class VodItem(val src: Long, val series: Boolean, val id: String, val name: String, val poster: String, val ext: String, val cat: String, val rating: String = "")
+    data class VodEp(val id: String, val title: String, val season: Int, val num: Int, val ext: String)
+
+    private fun urlOf(s: Source, v: String) = v.trim().let { if (it.startsWith("http://") || it.startsWith("https://")) it else "" }
+    fun movieUrl(s: Source, id: String, ext: String) = "${s.url}/movie/${enc(s.user)}/${enc(s.pass)}/$id.${ext.ifBlank { "mp4" }}"
+    fun episodeUrl(s: Source, id: String, ext: String) = "${s.url}/series/${enc(s.user)}/${enc(s.pass)}/$id.${ext.ifBlank { "mp4" }}"
+
+    fun vodCategories(s: Source, series: Boolean): List<VodCat> {
+        val m = Net.open(api(s, if (series) "get_series_categories" else "get_vod_categories")) { categories(it) }
+        return m.map { VodCat(it.key, it.value.ifBlank { "Ostatní" }) }
+    }
+
+    /** cat prazdne = vse (pro hledani); jinak jedna kategorie */
+    fun vodItems(s: Source, series: Boolean, cat: String): List<VodItem> {
+        val act = (if (series) "get_series" else "get_vod_streams") + if (cat.isEmpty()) "" else "&category_id=${enc(cat)}"
+        return Net.open(api(s, act)) { i -> json(i) { r ->
+            val out = ArrayList<VodItem>()
+            if (r.peek() != JsonToken.BEGIN_ARRAY) return@json out
+            r.beginArray()
+            while (r.hasNext()) {
+                var id = ""; var n = ""; var pic = ""; var ext = ""; var c = ""; var rate = ""
+                r.obj { k -> when (k) {
+                    "stream_id", "series_id" -> id = r.str(); "name" -> n = r.str()
+                    "stream_icon", "cover" -> pic = r.str(); "container_extension" -> ext = r.str()
+                    "category_id" -> c = r.str(); "rating" -> rate = r.str(); else -> r.skipValue()
+                } }
+                if (id.isNotEmpty()) out += VodItem(s.id, series, id, n.trim().ifEmpty { "Bez názvu" }, urlOf(s, pic), ext.trim(), c, rate.trim())
+            }
+            r.endArray(); out
+        } }
+    }
+
+    fun seriesEpisodes(s: Source, seriesId: String): List<VodEp> =
+        Net.open(api(s, "get_series_info&series_id=${enc(seriesId)}")) { i -> json(i) { r ->
+            val out = ArrayList<VodEp>()
+            fun episode(defSeason: Int) {
+                var id = ""; var t = ""; var se = defSeason; var no = 0; var ext = ""
+                r.obj { k -> when (k) {
+                    "id" -> id = r.str(); "title" -> t = r.str(); "season" -> se = r.str().toIntOrNull() ?: defSeason
+                    "episode_num" -> no = r.str().toIntOrNull() ?: 0; "container_extension" -> ext = r.str(); else -> r.skipValue()
+                } }
+                if (id.isNotEmpty()) out += VodEp(id, t.trim(), se, no, ext.trim())
+            }
+            if (r.peek() != JsonToken.BEGIN_OBJECT) return@json out
+            r.obj { k ->
+                if (k == "episodes") when (r.peek()) {
+                    JsonToken.BEGIN_OBJECT -> r.obj { sn ->
+                        val season = sn.toIntOrNull() ?: 0
+                        if (r.peek() == JsonToken.BEGIN_ARRAY) { r.beginArray(); while (r.hasNext()) { if (r.peek() == JsonToken.BEGIN_OBJECT) episode(season) else r.skipValue() }; r.endArray() } else r.skipValue()
+                    }
+                    JsonToken.BEGIN_ARRAY -> { r.beginArray(); while (r.hasNext()) {
+                        if (r.peek() == JsonToken.BEGIN_ARRAY) { r.beginArray(); while (r.hasNext()) { if (r.peek() == JsonToken.BEGIN_OBJECT) episode(1) else r.skipValue() }; r.endArray() }
+                        else if (r.peek() == JsonToken.BEGIN_OBJECT) episode(1) else r.skipValue() }; r.endArray() }
+                    else -> r.skipValue()
+                } else r.skipValue()
+            }
+            out.sortedWith(compareBy({ it.season }, { it.num }))
+        } }
 }

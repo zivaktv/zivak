@@ -31,6 +31,7 @@ class MainActivity : ComponentActivity() {
                 model.dialog is Dlg.SourceField || model.dialog == Dlg.SourceTargets || model.dialog == Dlg.SourceDelete -> model.dialog = Dlg.SourceEdit
                 (model.dialog == Dlg.SourceEdit || model.dialog == Dlg.SourceKind) && model.sources.isNotEmpty() -> model.dialog = Dlg.Sources
                 model.dialog != null -> model.dialog = null
+                model.mode == Mode.VOD -> model.vodBack()
                 model.mode != Mode.PLAY -> model.closeList()
                 model.showDetail -> model.showDetail = false
                 else -> model.dialog = Dlg.Exit
@@ -76,6 +77,24 @@ class MainActivity : ComponentActivity() {
     // ---- ovladani za prehravani (seznam, mrizka a dialogy resi Compose samo) ----
     // Dalkovy ovladac posila obycejne klavesy: sipky, OK, zpet, cislice, kanal +/-, info, guide, menu, media.
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        if (model.mode == Mode.VOD && model.vodNow != null && model.dialog == null) {
+            val big = event.repeatCount > 4
+            when (keyCode) {
+                KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_MEDIA_REWIND -> { model.vodSeek(if (big) -30_000 else -10_000); return true }
+                KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> { model.vodSeek(if (big) 30_000 else 10_000); return true }
+                KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_MEDIA_PREVIOUS -> { model.vodSeek(-60_000); return true }
+                KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_MEDIA_NEXT -> { model.vodSeek(60_000); return true }
+                KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> { if (event.repeatCount == 0) model.vodTogglePause(); return true }
+                KeyEvent.KEYCODE_MEDIA_PLAY -> { model.player.play(); model.paused = false; model.showVodOverlay(); return true }
+                KeyEvent.KEYCODE_MEDIA_PAUSE -> { model.player.pause(); model.paused = true; model.showVodOverlay(); return true }
+                KeyEvent.KEYCODE_MEDIA_STOP -> { model.vodBack(); return true }
+                KeyEvent.KEYCODE_INFO -> { model.showVodOverlay(); return true }
+                KeyEvent.KEYCODE_PROG_RED -> { model.cycleZoom(); return true }
+                KeyEvent.KEYCODE_MEDIA_AUDIO_TRACK, KeyEvent.KEYCODE_PROG_YELLOW -> { model.dialog = Dlg.Audio; return true }
+                KeyEvent.KEYCODE_CAPTIONS, KeyEvent.KEYCODE_PROG_BLUE -> { model.dialog = Dlg.Subs; return true }
+                KeyEvent.KEYCODE_MENU -> { model.dialog = Dlg.Quick; return true }
+            }
+        }
         if (model.mode == Mode.PLAY && model.dialog == null) {
             if (keyCode in KeyEvent.KEYCODE_0..KeyEvent.KEYCODE_9) { model.digit(keyCode - KeyEvent.KEYCODE_0); return true }
             if (keyCode in KeyEvent.KEYCODE_NUMPAD_0..KeyEvent.KEYCODE_NUMPAD_9) { model.digit(keyCode - KeyEvent.KEYCODE_NUMPAD_0); return true }

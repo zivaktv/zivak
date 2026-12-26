@@ -37,6 +37,7 @@ data class Source(
     val count: Int = 0, val error: String = "", val epgError: String = "", val info: String = "",
     val targets: String = "",        // pro ktere zdroje plati program: "" = pro vsechny, jinak cisla zdroju oddelena carkou
     val newGroups: Boolean = true,   // skupiny, ktere zdroj casem prida: rovnou zobrazit?
+    val vod: Boolean = false,        // Xtream: nabidnout i filmy a serialy ze serveru (vypnuto ve vychozim stavu)
 ) {
     fun targetIds(): Set<Long> = targets.split(',').mapNotNull { it.toLongOrNull() }.toSet()
 

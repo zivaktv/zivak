@@ -37,7 +37,7 @@ import kotlinx.coroutines.withContext
 import java.util.Calendar
 import java.util.Locale
 
-enum class Mode { PLAY, LIST, SETTINGS, GUIDE }
+enum class Mode { PLAY, LIST, SETTINGS, GUIDE, VOD }
 
 sealed class Dlg {
     data class Options(val ch: Ch) : Dlg()
@@ -67,6 +67,9 @@ sealed class Dlg {
     object UserAgent : Dlg()
     object About : Dlg()
     object WipeAll : Dlg()
+    data class VodStart(val title: String, val pos: Long) : Dlg()
+    object VodSearch : Dlg()
+    data class VodItemMenu(val item: Xtream.VodItem) : Dlg()
 }
 
 enum class Field { NAME, URL, USER, PASS, EPG }
@@ -289,7 +292,7 @@ class Model(private val act: MainActivity) {
                 if (!pass) b.setAudioCapabilities(AudioCapabilities.DEFAULT_AUDIO_CAPABILITIES)
                 return b.build()
             }
-        }.setMediaCodecSelector(codecSelector)
+        }.setMediaCodecSelector(codecSelector).setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
         return ExoPlayer.Builder(act, rf)
             .setLoadControl(load)
             .setMediaSourceFactory(
@@ -324,14 +327,14 @@ class Model(private val act: MainActivity) {
                             retryJob?.cancel()
                             retryJob = scope.launch {
                                 delay(2000)
-                                if (player === p) { p.seekToDefaultPosition(); p.prepare() }
+                                if (player === p) { if (vodNow == null) p.seekToDefaultPosition(); p.prepare() }
                             }
                         } else playError = explain(error)
                     }
                     override fun onVideoSizeChanged(vs: androidx.media3.common.VideoSize) {
                         if (vs.width > 0 && vs.height > 0) { vidW = (vs.width * (if (vs.pixelWidthHeightRatio > 0f) vs.pixelWidthHeightRatio else 1f)).toInt(); vidH = vs.height }
                     }
-                    override fun onTracksChanged(tracks: androidx.media3.common.Tracks) { applySavedTracks(tracks) }
+                    override fun onTracksChanged(tracks: androidx.media3.common.Tracks) { applySavedTracks(tracks); if (vodNow != null) vodAudioReport(tracks) }
                     override fun onPlaybackStateChanged(state: Int) {
                         if (state == Player.STATE_READY) {
                             playError = ""; retries = 0
@@ -344,6 +347,7 @@ class Model(private val act: MainActivity) {
                             } catch (_: Throwable) {}
                         }
                         // ziva TV nekonci: kdyz server spojeni zavre, pripojit se znovu
+                        if (state == Player.STATE_ENDED && vodNow != null) { vodEnded(); return }
                         if (state == Player.STATE_ENDED && !streamStopped && retries < 3) {
                             retries++
                             retryJob?.cancel()
@@ -361,7 +365,8 @@ class Model(private val act: MainActivity) {
         player = buildPlayer()
         msession?.player = player
         old.release()
-        current?.let { startStream(it) }
+        val vn = vodNow
+        if (vn != null) startVod(vn, vodPos) else current?.let { startStream(it) }
     }
 
     private fun explain(e: PlaybackException): String {
@@ -416,7 +421,7 @@ class Model(private val act: MainActivity) {
                 else -> sources.firstOrNull { it.error.isNotEmpty() }?.let { "${it.title()}: ${it.error}" } ?: "Zatím žádné kanály"
             }
             current = current?.let { c -> r.channels.firstOrNull { it.id == c.id } ?: c }
-            if (initial || current == null) {
+            if ((initial || current == null) && vodNow == null) {
                 val last = prefs.getString("last", null)
                 val start = r.channels.firstOrNull { it.id == last } ?: r.channels.firstOrNull()
                 if (start != null) play(start, showOverlay = true)
@@ -558,6 +563,7 @@ class Model(private val act: MainActivity) {
     private var playingCh: Ch? = null      // kanal, ktery se opravdu prehrava (u nahledu v mrizce jiny nez 'current')
 
     private fun startStream(ch: Ch, preview: Boolean = false) {
+        if (vodNow != null) { vodTick?.cancel(); vodNow = null }
         playingCh = ch
         forceHls = false
         retries = 0; retryJob?.cancel()
@@ -591,6 +597,7 @@ class Model(private val act: MainActivity) {
         background = true
         zapJob?.cancel(); previewJob?.cancel(); retryJob?.cancel(); recentJob?.cancel()
         resumeOnReturn = !streamStopped && (player.mediaItemCount > 0 || current != null)
+        if (vodNow != null) { vodPos = player.currentPosition.coerceAtLeast(0); saveVodPos(); resumeOnReturn = false }
         player.stop()
         player.clearMediaItems()
         stopSession()
@@ -603,6 +610,7 @@ class Model(private val act: MainActivity) {
         startSession()
         if (!was) return
         nowSec = System.currentTimeMillis() / 1000
+        vodNow?.let { if (!sleepDone) startVod(it, vodPos) }
         if (resumeOnReturn && !sleepDone) (if (mode == Mode.GUIDE) playingCh ?: current else current)?.let { startStream(it, preview = it.id != current?.id) }
         resumeOnReturn = false
         if (loaded && sources.isNotEmpty()) scope.launch { load(initial = false) }
@@ -649,6 +657,305 @@ class Model(private val act: MainActivity) {
 
     fun hasDigits() = digits.isNotEmpty()
 
+
+
+    // ================= filmy a serialy (Xtream, jen kdyz je zdroj ma zapnute) =================
+    data class VodNow(val key: String, val title: String, val url: String, val item: Xtream.VodItem?)
+
+    var vodTab by mutableIntStateOf(0)                      // 0 filmy, 1 serialy
+    var vodSrcId by mutableLongStateOf(0L)
+    val vodSources: List<Source> get() = sources.filter { it.kind == Kind.XTREAM && it.vod && it.enabled }
+    val vodSrc: Source? get() = vodSources.firstOrNull { it.id == vodSrcId } ?: vodSources.firstOrNull()
+    var vodCats by mutableStateOf<List<Xtream.VodCat>>(emptyList())
+    var vodCat by mutableStateOf<String?>(null)             // id kategorie, "#r" = naposledy, "#s" = hledani
+    var vodItems by mutableStateOf<List<Xtream.VodItem>>(emptyList())
+    var vodSearch by mutableStateOf("")
+    var vodSeries by mutableStateOf<Xtream.VodItem?>(null)
+    var vodEps by mutableStateOf<List<Xtream.VodEp>>(emptyList())
+    var vodBusy by mutableStateOf(false)
+    var vodErr by mutableStateOf("")
+    var vodNow by mutableStateOf<VodNow?>(null)
+    var vodPos by mutableLongStateOf(0L)
+    var vodDur by mutableLongStateOf(0L)
+    var vodOverlay by mutableStateOf(false)
+    var vodOverlayTick by mutableIntStateOf(0)
+    var vodRecent by mutableStateOf(loadVodRecent())
+    private var vodTick: Job? = null
+    private var vodJob: Job? = null
+    private var vodPending: VodNow? = null
+    private val vodCache = HashMap<String, Any>()
+
+    private fun vodKey(src: Long, series: Boolean, id: String) = "$src|${if (series) "s" else "f"}|$id"
+
+    fun openVod() {
+        if (vodSources.isEmpty()) { say("U zdroje Xtream zapni Filmy a seriály (Zdroje > upravit zdroj)"); return }
+        dialog = null
+        zapJob?.cancel(); previewJob?.cancel()
+        if (vodNow == null) { player.stop(); player.clearMediaItems(); streamStopped = true }
+        previewId = null
+        mode = Mode.VOD
+        vodSeries = null
+        if (vodSrcId == 0L || vodSources.none { it.id == vodSrcId }) vodSrcId = vodSources.first().id
+        loadVodCats()
+    }
+
+    fun closeVod() { vodJob?.cancel(); stopVodPlayback(false); closeList() }
+
+    fun vodBack() {
+        when {
+            vodNow != null -> stopVodPlayback(true)
+            vodSeries != null -> { vodSeries = null; vodEps = emptyList(); vodErr = "" }
+            else -> closeVod()
+        }
+    }
+
+    fun chooseVodTab(t: Int) { if (t == vodTab) return; vodTab = t; vodSeries = null; loadVodCats() }
+    fun cycleVodSource() {
+        val l = vodSources; if (l.size < 2) return
+        vodSrcId = l[(l.indexOfFirst { it.id == vodSrc?.id } + 1) % l.size].id
+        vodSeries = null; loadVodCats()
+    }
+
+    private fun <T> vodLoad(onErr: (String) -> Unit = { vodErr = it }, work: () -> T, done: (T) -> Unit) {
+        vodJob?.cancel()
+        vodBusy = true; vodErr = ""
+        vodJob = scope.launch {
+            try { val r = withContext(kotlinx.coroutines.Dispatchers.IO) { work() }; done(r) }
+            catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (e: Exception) { onErr(Net.explain(e)) }
+            vodBusy = false
+        }
+    }
+
+    private fun loadVodCats() {
+        val s = vodSrc ?: return
+        val series = vodTab == 1
+        vodCat = null; vodItems = emptyList(); vodCats = emptyList()
+        val ck = "c|${s.id}|$series"
+        @Suppress("UNCHECKED_CAST") val hit = vodCache[ck] as? List<Xtream.VodCat>
+        if (hit != null) { vodCats = hit; pickVodCat("#r"); return }
+        vodLoad(work = { Xtream.vodCategories(s, series) }) { l ->
+            vodCache[ck] = l; vodCats = l; pickVodCat("#r")
+        }
+    }
+
+    fun pickVodCat(id: String) {
+        val s = vodSrc ?: return
+        val series = vodTab == 1
+        vodCat = id
+        if (id.length == 2 && id[0] == '#' && id != "#s") {
+            vodJob?.cancel(); vodBusy = false; vodErr = ""
+            val src = when (id) { "#f" -> vodFav; "#l" -> vodLater; "#v" -> vodSeen; else -> vodRecent }
+            vodItems = src.filter { it.src == s.id && it.series == series }
+            if (vodItems.isEmpty() && id != "#r") vodErr = "Zatím tu nic není. Drž OK na filmu nebo seriálu a vyber, kam ho dát"
+            return
+        }
+        if (id == "#s") return
+        val ik = "i|${s.id}|$series|$id"
+        @Suppress("UNCHECKED_CAST") val hit = vodCache[ik] as? List<Xtream.VodItem>
+        if (hit != null) { vodJob?.cancel(); vodBusy = false; vodErr = ""; vodItems = hit; return }
+        vodItems = emptyList()
+        vodLoad(work = { Xtream.vodItems(s, series, id) }) { l ->
+            vodCache[ik] = l; if (vodCat == id) vodItems = l
+            if (l.isEmpty()) vodErr = "V téhle kategorii nic není"
+        }
+    }
+
+    fun runVodSearch(q: String) {
+        val s = vodSrc ?: return
+        val series = vodTab == 1
+        vodSearch = q.trim()
+        if (vodSearch.isEmpty()) { pickVodCat("#r"); return }
+        vodCat = "#s"; vodItems = emptyList()
+        val ik = "i|${s.id}|$series|"
+        val want = Names.plain(vodSearch)
+        fun filt(l: List<Xtream.VodItem>) = l.filter { Names.plain(it.name).contains(want) }.take(300)
+        @Suppress("UNCHECKED_CAST") val hit = vodCache[ik] as? List<Xtream.VodItem>
+        if (hit != null) { vodItems = filt(hit); if (vodItems.isEmpty()) vodErr = "Nic nenalezeno"; return }
+        vodLoad(work = { Xtream.vodItems(s, series, "") }) { l ->
+            vodCache[ik] = l
+            if (vodCat == "#s") { vodItems = filt(l); if (vodItems.isEmpty()) vodErr = "Nic nenalezeno" }
+        }
+    }
+
+    fun openVodItem(it: Xtream.VodItem) {
+        val s = sources.firstOrNull { x -> x.id == it.src } ?: return
+        if (it.series) {
+            vodSeries = it; vodEps = emptyList()
+            val ek = "e|${s.id}|${it.id}"
+            @Suppress("UNCHECKED_CAST") val hit = vodCache[ek] as? List<Xtream.VodEp>
+            if (hit != null) { vodEps = hit; return }
+            vodLoad(work = { Xtream.seriesEpisodes(s, it.id) }) { l ->
+                vodCache[ek] = l; vodEps = l
+                if (l.isEmpty()) vodErr = "Server k seriálu nenabízí žádné epizody"
+            }
+        } else askVod(VodNow(vodKey(s.id, false, it.id), it.name, Xtream.movieUrl(s, it.id, it.ext), it))
+    }
+
+    fun openVodEpisode(e: Xtream.VodEp) {
+        val ser = vodSeries ?: return
+        val s = sources.firstOrNull { x -> x.id == ser.src } ?: return
+        askVod(VodNow(vodKey(s.id, true, "e" + e.id), vodEpTitle(ser, e), Xtream.episodeUrl(s, e.id, e.ext), ser))
+    }
+
+    fun vodEpTitle(ser: Xtream.VodItem, e: Xtream.VodEp) = "${ser.name}  S%02dE%02d".format(e.season, e.num) + if (e.title.isNotBlank() && !e.title.equals(ser.name, true)) " – ${e.title}" else ""
+
+    fun vodWatched(key: String) = prefs.getLong("vp_$key", 0L) > 0L
+
+    private fun askVod(n: VodNow) {
+        val pos = prefs.getLong("vp_${n.key}", 0L)
+        if (pos > 30_000) { vodPending = n; dialog = Dlg.VodStart(n.title, pos) } else startVod(n, 0)
+    }
+
+    fun vodStartChoice(fromStart: Boolean) {
+        val n = vodPending ?: return
+        dialog = null; vodPending = null
+        startVod(n, if (fromStart) 0 else prefs.getLong("vp_${n.key}", 0L))
+    }
+
+    private fun startVod(n: VodNow, startMs: Long) {
+        vodNow = n; vodAudio = ""
+        playingCh = null; streamStopped = false; playError = ""; retries = 0; retryJob?.cancel()
+        paused = false; vodPos = startMs; vodDur = 0
+        showVodOverlay()
+        n.item?.let { addVodRecent(it) }
+        if (background) return
+        try {
+            httpFactory.setUserAgent(userAgent()); httpFactory.setDefaultRequestProperties(emptyMap())
+            val md = androidx.media3.common.MediaMetadata.Builder().setTitle(n.title).setDisplayTitle(n.title).build()
+            player.setMediaItem(MediaItem.Builder().setUri(n.url).setMediaMetadata(md).build(), startMs)
+            player.prepare()
+            player.playWhenReady = true
+        } catch (e: Exception) { Log.i("PREHRAVAC", "spuštění videa selhalo: ${e.javaClass.simpleName}"); playError = "Video se nepodařilo spustit" }
+        vodTick?.cancel()
+        vodTick = scope.launch {
+            var n10 = 0
+            while (vodNow != null) {
+                delay(500)
+                if (background) continue
+                vodPos = player.currentPosition.coerceAtLeast(0)
+                vodDur = player.duration.takeIf { it > 0 } ?: 0
+                if (++n10 % 20 == 0 && player.isPlaying) saveVodPos()
+            }
+        }
+    }
+
+    var vodAudio by mutableStateOf("")
+
+    private fun codecName(m: String?) = when (m) {
+        "audio/ac3" -> "AC3"; "audio/eac3" -> "E-AC3"; "audio/eac3-joc" -> "E-AC3 Atmos"; "audio/vnd.dts" -> "DTS"; "audio/vnd.dts.hd" -> "DTS-HD"
+        "audio/vnd.dts.uhd;profile=p2" -> "DTS:X"; "audio/true-hd" -> "TrueHD"; "audio/mp4a-latm" -> "AAC"; "audio/mpeg" -> "MP3"; "audio/opus" -> "Opus"; "audio/vorbis" -> "Vorbis"; "audio/flac" -> "FLAC"
+        else -> m?.substringAfter('/') ?: "?"
+    }
+
+    private fun vodAudioReport(tracks: androidx.media3.common.Tracks) {
+        val gs = tracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }
+        if (gs.isEmpty()) { vodAudio = "Soubor nemá žádnou zvukovou stopu"; Log.i("ZVUK", "video: žádná zvuková stopa"); return }
+        val parts = mutableListOf<String>(); var ok = false   // stopa se nepodporuje, kdyz ji zarizeni neumi dekodovat ani poslat dal
+        for (g in gs) for (i in 0 until g.length) {
+            val f = g.getTrackFormat(i); val sup = g.isTrackSupported(i); if (sup) ok = true
+            parts += codecName(f.sampleMimeType) + (if (f.channelCount > 0) " ${f.channelCount} kan." else "") + (if (!sup) " (nepodporováno)" else "") + (if (g.isTrackSelected(i)) " *" else "")
+        }
+        Log.i("ZVUK", "video, zvukové stopy: " + parts.joinToString(", ") + " průchod=" + passthrough)
+        vodAudio = if (ok) "Zvuk: " + parts.joinToString(", ") else "Zvuk (" + parts.joinToString(", ") + ") toto zařízení nepřehraje. Zkus ve výběru Zvuk (žlutá) vypnout Průchod zvuku"
+    }
+
+    fun showVodOverlay() { vodOverlay = true; vodOverlayTick++ }
+
+    fun vodSeek(delta: Long) {
+        if (vodNow == null || !player.isCurrentMediaItemSeekable) return
+        val d = player.duration.takeIf { it > 0 } ?: Long.MAX_VALUE
+        val t = (player.currentPosition + delta).coerceIn(0, (d - 1000).coerceAtLeast(0))
+        player.seekTo(t); vodPos = t; showVodOverlay()
+    }
+
+    fun vodSeekTo(frac: Float) {
+        if (vodNow == null || vodDur <= 0 || !player.isCurrentMediaItemSeekable) return
+        val t = (vodDur * frac.coerceIn(0f, 1f)).toLong()
+        player.seekTo(t); vodPos = t; showVodOverlay()
+    }
+
+    fun vodTogglePause() { togglePause(); showVodOverlay() }
+
+    private fun saveVodPos() {
+        val n = vodNow ?: return
+        val pos = player.currentPosition; val dur = player.duration
+        if (player.mediaItemCount == 0) return
+        val e = prefs.edit()
+        if (dur > 0 && pos > dur - 90_000) e.remove("vp_${n.key}") else if (pos > 15_000) e.putLong("vp_${n.key}", pos)
+        e.apply()
+    }
+
+    private fun stopVodPlayback(backToBrowse: Boolean) {
+        if (vodNow == null) return
+        saveVodPos()
+        vodTick?.cancel()
+        player.stop(); player.clearMediaItems()
+        vodNow = null; vodOverlay = false; playError = ""; paused = false
+        streamStopped = true
+        if (backToBrowse && vodCat == "#r") pickVodCat("#r")
+    }
+
+    private fun vodEnded() {
+        val n = vodNow ?: return
+        prefs.edit().remove("vp_${n.key}").apply()
+        if (n.key.contains("|s|e")) { if (n.key !in vodEpSeen) { vodEpSeen = vodEpSeen + n.key; prefs.edit().putStringSet("vep", HashSet(vodEpSeen)).apply() } }
+        else n.item?.let { if (!vodHas(2, it)) vodToggle(2, it) }
+        val ser = vodSeries
+        if (ser != null && n.item?.series == true && n.key.contains("|s|e")) {
+            val cur = n.key.substringAfter("|s|e")
+            val i = vodEps.indexOfFirst { it.id == cur }
+            val next = vodEps.getOrNull(i + 1)
+            val s = sources.firstOrNull { it.id == ser.src }
+            if (i >= 0 && next != null && s != null) {
+                say("Další díl: S%02dE%02d".format(next.season, next.num))
+                startVod(VodNow(vodKey(s.id, true, "e" + next.id), vodEpTitle(ser, next), Xtream.episodeUrl(s, next.id, next.ext), ser), 0)
+                return
+            }
+        }
+        stopVodPlayback(true)
+    }
+
+    private fun serVod(l: List<Xtream.VodItem>) = l.joinToString("\n") { x -> listOf(x.src, if (x.series) "s" else "f", x.id, x.ext, x.name.replace('\t', ' ').replace('\n', ' '), x.poster).joinToString("\t") }
+    private fun deserVod(s: String): List<Xtream.VodItem> = s.lines().mapNotNull { l ->
+        val p = l.split('\t'); if (p.size < 6) null else p[0].toLongOrNull()?.let { Xtream.VodItem(it, p[1] == "s", p[2], p[4], p[5], p[3], "") }
+    }
+    private fun loadVodRecent(): List<Xtream.VodItem> = deserVod(prefs.getString("vodrec", "") ?: "")
+    private fun sameVod(a: Xtream.VodItem, b: Xtream.VodItem) = a.src == b.src && a.series == b.series && a.id == b.id
+
+    private fun addVodRecent(it: Xtream.VodItem) {
+        vodRecent = (listOf(it) + vodRecent.filter { x -> !sameVod(x, it) }).take(40)
+        prefs.edit().putString("vodrec", serVod(vodRecent)).apply()
+    }
+
+    // ---- oblibene, ke shlednuti, shlednuto (ulozeno jen v zarizeni, nic se nikam neposila) ----
+    var vodFav by mutableStateOf(deserVod(prefs.getString("vfav", "") ?: ""))
+    var vodLater by mutableStateOf(deserVod(prefs.getString("vlater", "") ?: ""))
+    var vodSeen by mutableStateOf(deserVod(prefs.getString("vseen", "") ?: ""))
+    var vodEpSeen by mutableStateOf<Set<String>>(prefs.getStringSet("vep", emptySet()) ?: emptySet())
+
+    fun vodHas(list: Int, it: Xtream.VodItem) = (when (list) { 0 -> vodFav; 1 -> vodLater; else -> vodSeen }).any { x -> sameVod(x, it) }
+
+    fun vodToggle(list: Int, it: Xtream.VodItem) {
+        fun flip(l: List<Xtream.VodItem>) = if (l.any { x -> sameVod(x, it) }) l.filter { x -> !sameVod(x, it) } else listOf(it) + l
+        val e = prefs.edit()
+        when (list) {
+            0 -> { vodFav = flip(vodFav); e.putString("vfav", serVod(vodFav)) }
+            1 -> { vodLater = flip(vodLater); e.putString("vlater", serVod(vodLater)) }
+            else -> {
+                vodSeen = flip(vodSeen); e.putString("vseen", serVod(vodSeen))
+                if (vodSeen.any { x -> sameVod(x, it) } && vodLater.any { x -> sameVod(x, it) }) { vodLater = vodLater.filter { x -> !sameVod(x, it) }; e.putString("vlater", serVod(vodLater)) }
+            }
+        }
+        e.apply()
+        vodCat?.let { if (it.length == 2 && it[0] == '#' && it != "#s") pickVodCat(it) }
+    }
+
+    fun vodToggleEpSeen(key: String) {
+        vodEpSeen = if (key in vodEpSeen) vodEpSeen - key else vodEpSeen + key
+        prefs.edit().putStringSet("vep", HashSet(vodEpSeen)).apply()
+        say(if (key in vodEpSeen) "Označeno jako shlédnuté" else "Označeno jako neshlédnuté")
+    }
 
     fun togglePause() {
         if (player.isPlaying || player.playWhenReady) { player.pause(); paused = true }
@@ -1207,7 +1514,8 @@ class Model(private val act: MainActivity) {
     fun wake() {
         sleepDone = false
         sleepProg = 0f
-        current?.let { startStream(it) }
+        val vn = vodNow
+        if (vn != null) startVod(vn, vodPos) else current?.let { startStream(it) }
     }
 
     fun quit() { act.finish() }
@@ -1249,6 +1557,7 @@ class Model(private val act: MainActivity) {
 
     /** pri zmene poradu aktualizuje metadata bez restartu prehravani */
     fun updateMediaMeta() {
+        if (vodNow != null) return
         val c = playingCh ?: current ?: return
         if (streamStopped || player.mediaItemCount != 1) return
         if (metaKey == "${c.id}|${progFor(c)?.title}") return

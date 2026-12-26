@@ -15,11 +15,11 @@ import java.text.Collator
 import java.util.Locale
 
 /** Zdroje, kanaly a upravy uzivatele. */
-private class MainDb(ctx: Context) : SQLiteOpenHelper(ctx, "zivak.db", null, 4) {
+private class MainDb(ctx: Context) : SQLiteOpenHelper(ctx, "zivak.db", null, 5) {
     init { setWriteAheadLoggingEnabled(true) }
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE source(id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT, name TEXT, url TEXT, file TEXT, user TEXT, pass TEXT, ts INTEGER, " +
-            "epgurl TEXT, epgauto TEXT, shift INTEGER, enabled INTEGER, lastlist INTEGER, lastepg INTEGER, lasttry INTEGER, cnt INTEGER, err TEXT, epgerr TEXT, info TEXT, targets TEXT, newgrp INTEGER DEFAULT 1)")
+            "epgurl TEXT, epgauto TEXT, shift INTEGER, enabled INTEGER, lastlist INTEGER, lastepg INTEGER, lasttry INTEGER, cnt INTEGER, err TEXT, epgerr TEXT, info TEXT, targets TEXT, newgrp INTEGER DEFAULT 1, vod INTEGER DEFAULT 0)")
         db.execSQL("CREATE TABLE channel(src INTEGER, key TEXT, pos INTEGER, name TEXT, logo TEXT, grp TEXT, tvgid TEXT, url TEXT, ua TEXT, ref TEXT, shift INTEGER, PRIMARY KEY(src, key))")
         db.execSQL("CREATE TABLE tweak(id TEXT PRIMARY KEY, fav INTEGER DEFAULT 0, hidden INTEGER DEFAULT 0, name TEXT, epg TEXT, shift INTEGER DEFAULT 0, ord INTEGER)")
         db.execSQL("CREATE TABLE grpvis(src INTEGER, grp TEXT, vis INTEGER, PRIMARY KEY(src, grp))")
@@ -34,6 +34,7 @@ private class MainDb(ctx: Context) : SQLiteOpenHelper(ctx, "zivak.db", null, 4) 
             db.execSQL("INSERT INTO grpvis SELECT DISTINCT src, grp, 0 FROM channel WHERE grp IN (SELECT grp FROM hiddengroup)")
             db.execSQL("DROP TABLE hiddengroup")
         }
+        if (a < 5) db.execSQL("ALTER TABLE source ADD COLUMN vod INTEGER DEFAULT 0")
         if (a < 4) db.execSQL("CREATE TABLE IF NOT EXISTS grpord(grp TEXT PRIMARY KEY, pos INTEGER)")   // vlastni poradi skupin (jedno pro vsechny zdroje, podle nazvu)
     }
 }
@@ -84,7 +85,7 @@ class Repo(private val ctx: Context) {
         fun s(n: String) = c.getString(c.getColumnIndexOrThrow(n)).orEmpty()
         fun l(n: String) = c.getLong(c.getColumnIndexOrThrow(n))
         Source(l("id"), try { Kind.valueOf(s("kind")) } catch (_: Exception) { Kind.M3U }, s("name"), s("url"), s("file"), s("user"), s("pass"), l("ts") != 0L,
-            s("epgurl"), s("epgauto"), l("shift").toInt(), l("enabled") != 0L, l("lastlist"), l("lastepg"), l("lasttry"), l("cnt").toInt(), s("err"), s("epgerr"), s("info"), s("targets"), l("newgrp") != 0L)
+            s("epgurl"), s("epgauto"), l("shift").toInt(), l("enabled") != 0L, l("lastlist"), l("lastepg"), l("lasttry"), l("cnt").toInt(), s("err"), s("epgerr"), s("info"), s("targets"), l("newgrp") != 0L, l("vod") != 0L)
     }
 
     suspend fun sources() = io { sourcesNow() }
@@ -109,7 +110,7 @@ class Repo(private val ctx: Context) {
     private fun values(s: Source) = ContentValues().apply {
         put("kind", s.kind.name); put("name", s.name); put("url", s.url); put("file", s.file); put("user", s.user); put("pass", s.pass); put("ts", s.ts)
         put("epgurl", s.epgUrl); put("epgauto", s.epgAuto); put("shift", s.shiftMin); put("enabled", s.enabled)
-        put("lastlist", s.lastList); put("lastepg", s.lastEpg); put("lasttry", s.lastTry); put("cnt", s.count); put("err", s.error); put("epgerr", s.epgError); put("info", s.info); put("targets", s.targets)
+        put("lastlist", s.lastList); put("lastepg", s.lastEpg); put("lasttry", s.lastTry); put("cnt", s.count); put("err", s.error); put("epgerr", s.epgError); put("info", s.info); put("targets", s.targets); put("vod", s.vod)
     }
 
     private fun mark(id: Long, f: ContentValues.() -> Unit) { db.writableDatabase.update("source", ContentValues().apply(f), "id=?", arrayOf("$id")) }

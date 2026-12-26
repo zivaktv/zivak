@@ -128,6 +128,7 @@ private fun SourceForm(m: Model) {
             Btn("Uživatel: ${v(s.user)}") { m.dialog = Dlg.SourceField(Field.USER) }
             Btn("Heslo: ${if (s.pass.isEmpty()) "nevyplněno" else "••••••"}") { m.dialog = Dlg.SourceField(Field.PASS) }
             Btn("Formát vysílání: ${if (s.ts) "TS" else "HLS (m3u8)"}") { m.draft = s.copy(ts = !s.ts) }
+            Btn("Filmy a seriály ze serveru: ${if (s.vod) "zapnuto" else "vypnuto"}") { m.draft = s.copy(vod = !s.vod) }
         }
         Btn("Uložit") { m.saveDraft() }
         if (s.id != 0L && s.kind != Kind.XMLTV && s.count > 0) Btn("Co z něj zobrazit (skupiny a kanály)") { m.openPickSource(s.id, fromForm = true) }
