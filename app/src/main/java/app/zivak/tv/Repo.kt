@@ -15,12 +15,12 @@ import java.text.Collator
 import java.util.Locale
 
 /** Zdroje, kanaly a upravy uzivatele. */
-private class MainDb(ctx: Context) : SQLiteOpenHelper(ctx, "zivak.db", null, 5) {
+private class MainDb(ctx: Context) : SQLiteOpenHelper(ctx, "zivak.db", null, 6) {
     init { setWriteAheadLoggingEnabled(true) }
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE source(id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT, name TEXT, url TEXT, file TEXT, user TEXT, pass TEXT, ts INTEGER, " +
             "epgurl TEXT, epgauto TEXT, shift INTEGER, enabled INTEGER, lastlist INTEGER, lastepg INTEGER, lasttry INTEGER, cnt INTEGER, err TEXT, epgerr TEXT, info TEXT, targets TEXT, newgrp INTEGER DEFAULT 1, vod INTEGER DEFAULT 0)")
-        db.execSQL("CREATE TABLE channel(src INTEGER, key TEXT, pos INTEGER, name TEXT, logo TEXT, grp TEXT, tvgid TEXT, url TEXT, ua TEXT, ref TEXT, shift INTEGER, PRIMARY KEY(src, key))")
+        db.execSQL("CREATE TABLE channel(src INTEGER, key TEXT, pos INTEGER, name TEXT, logo TEXT, grp TEXT, tvgid TEXT, url TEXT, ua TEXT, ref TEXT, shift INTEGER, arch TEXT, PRIMARY KEY(src, key))")
         db.execSQL("CREATE TABLE tweak(id TEXT PRIMARY KEY, fav INTEGER DEFAULT 0, hidden INTEGER DEFAULT 0, name TEXT, epg TEXT, shift INTEGER DEFAULT 0, ord INTEGER)")
         db.execSQL("CREATE TABLE grpvis(src INTEGER, grp TEXT, vis INTEGER, PRIMARY KEY(src, grp))")
         db.execSQL("CREATE TABLE grpord(grp TEXT PRIMARY KEY, pos INTEGER)")
@@ -35,6 +35,7 @@ private class MainDb(ctx: Context) : SQLiteOpenHelper(ctx, "zivak.db", null, 5) 
             db.execSQL("DROP TABLE hiddengroup")
         }
         if (a < 5) db.execSQL("ALTER TABLE source ADD COLUMN vod INTEGER DEFAULT 0")
+        if (a < 6) db.execSQL("ALTER TABLE channel ADD COLUMN arch TEXT")
         if (a < 4) db.execSQL("CREATE TABLE IF NOT EXISTS grpord(grp TEXT PRIMARY KEY, pos INTEGER)")   // vlastni poradi skupin (jedno pro vsechny zdroje, podle nazvu)
     }
 }
@@ -68,12 +69,13 @@ class Repo(private val ctx: Context) {
     private var tweakC: Map<String, Tweak>? = null
     private var epgC: List<EpgRow>? = null
     private var matchC: Map<String, EpgRow>? = null
+    private var matchAllC: Map<String, EpgRow>? = null
 
     @Synchronized private fun dirty(channels: Boolean = false, tweaks: Boolean = false, epg: Boolean = false) {
         if (channels) baseC = null
         if (tweaks) tweakC = null
         if (epg) epgC = null
-        matchC = null
+        matchC = null; matchAllC = null
     }
 
     private suspend fun <T> io(block: () -> T): T = withContext(Dispatchers.IO) { block() }
@@ -163,10 +165,10 @@ class Repo(private val ctx: Context) {
         val w = db.writableDatabase
         w.tx {
             w.delete("channel", "src=?", arrayOf("${s.id}"))
-            w.compileStatement("INSERT OR REPLACE INTO channel VALUES(?,?,?,?,?,?,?,?,?,?,?)").use { st ->
+            w.compileStatement("INSERT OR REPLACE INTO channel VALUES(?,?,?,?,?,?,?,?,?,?,?,?)").use { st ->
                 list.forEachIndexed { i, c ->
                     st.bindLong(1, s.id); st.bindString(2, c.key); st.bindLong(3, i.toLong()); st.bindString(4, c.name); st.bindString(5, c.logo); st.bindString(6, c.group)
-                    st.bindString(7, c.tvgId); st.bindString(8, c.url); st.bindString(9, c.ua); st.bindString(10, c.referer); st.bindLong(11, c.shiftMin.toLong())
+                    st.bindString(7, c.tvgId); st.bindString(8, c.url); st.bindString(9, c.ua); st.bindString(10, c.referer); st.bindLong(11, c.shiftMin.toLong()); st.bindString(12, c.arch)
                     st.executeInsert()
                 }
             }
@@ -191,6 +193,14 @@ class Repo(private val ctx: Context) {
         val w = edb.writableDatabase
         var n = 0; var fail: Exception? = null; var chans = 0
         val had = w.rawQuery("SELECT 1 FROM epgch WHERE src=? LIMIT 1", arrayOf("${s.id}")).use { it.moveToFirst() }
+        // historie: soubor od poskytovatele casto obsahuje jen budoucnost, uz stazene minule porady proto pred smazanim schovame a po nacteni vratime
+        val keep = HashMap<String, ArrayList<Prog>>()
+        try {
+            w.rawQuery("SELECT e.id,p.start,p.stop,p.title,p.descr FROM prog p JOIN epgch e ON e.cid=p.cid WHERE e.src=? AND p.stop>? AND p.start<?", arrayOf("${s.id}", "$lo", "$hi")).use { c ->
+                while (c.moveToNext()) keep.getOrPut(c.getString(0)) { ArrayList() } += Prog(c.getString(3), c.getLong(1), c.getLong(2), c.getString(4) ?: "")
+            }
+        } catch (_: Exception) { keep.clear() }
+        val firstNew = HashMap<String, Long>(); val lastNew = HashMap<String, Long>()
         w.beginTransactionNonExclusive()
         try {
             dropEpg(s.id)
@@ -206,17 +216,33 @@ class Repo(private val ctx: Context) {
                 }
                 override fun wanted(id: String): Boolean { if (id !in cids) channel(id, id); return want[id] == true }
                 override fun programme(id: String, p: Prog) {
+                    firstNew[id] = minOf(firstNew[id] ?: Long.MAX_VALUE, p.start); lastNew[id] = maxOf(lastNew[id] ?: 0L, p.stop)
                     insP.bindLong(1, cids[id] ?: return); insP.bindLong(2, p.start); insP.bindLong(3, p.stop); insP.bindString(4, p.title); insP.bindString(5, p.desc)
                     insP.executeInsert(); n++
                 }
             }
             for (u in urls) try { Net.open(u) { Xmltv.parse(it, lo, hi, sink) } } catch (e: Exception) { fail = e }
+            if (fail == null) for ((id, l) in keep) {
+                val cid = cids[id] ?: continue
+                val cut = firstNew[id] ?: Long.MAX_VALUE; val end = lastNew[id] ?: 0L
+                // zachova se jen to, co novy soubor nepokryva: starsi nez jeho zacatek, nebo novejsi nez jeho konec
+                for (p in l) if ((p.stop <= cut || p.start >= end) && p.stop > lo) {
+                    insP.bindLong(1, cid); insP.bindLong(2, p.start); insP.bindLong(3, p.stop); insP.bindString(4, p.title); insP.bindString(5, p.desc)
+                    insP.executeInsert()
+                }
+            }
             if (chans == 0 && fail == null) fail = UserError("Soubor s programem je prázdný")
             // pri chybe zustava stary program; kdyz zadny neni, hodi se i neuplny
             if (fail == null || (!had && n > 0)) w.setTransactionSuccessful()
         } finally { w.endTransaction() }
         dirty(epg = true)
         Log.i("PROGRAM", "#${s.id}: $chans kanálů v souboru, $n pořadů uloženo, ${now() - t} s" + (fail?.let { " CHYBA ${Net.explain(it)}" } ?: ""))
+        try {
+            val f = java.text.SimpleDateFormat("dd.MM. HH:mm", java.util.Locale.US)
+            edb.readableDatabase.rawQuery("SELECT MIN(start),MAX(stop),COUNT(*) FROM prog", null).use { c ->
+                if (c.moveToFirst()) Log.i("PROGRAM", "v databázi po načtení: od ${f.format(java.util.Date(c.getLong(0) * 1000))} do ${f.format(java.util.Date(c.getLong(1) * 1000))}, ${c.getLong(2)} pořadů, zachováno ze starého ${keep.values.sumOf { it.size }}")
+            }
+        } catch (_: Throwable) {}
         val err = fail?.let { Net.explain(it) }.orEmpty()
         mark(s.id) { if (err.isEmpty()) put("lastepg", now()); put("epgerr", err) }
     }
@@ -243,6 +269,7 @@ class Repo(private val ctx: Context) {
             if (s.kind != Kind.XMLTV && s.count == 0) continue
             did = true
             progress("Stahuji program: ${s.title()}")
+            Log.i("PROGRAM", "#${s.id}: obnova programu (${if (force) "vynucená" else "podle času"}), naposledy před ${if (s.lastEpg == 0L) "nikdy" else "${(now() - s.lastEpg) / 60} min"}")
             io { try { loadEpg(s, pastH, futureD) } catch (e: Exception) { Log.i("PROGRAM", "#${s.id} CHYBA ${Net.explain(e)}"); mark(s.id) { put("epgerr", Net.explain(e)) } } }
         }
         did
@@ -253,9 +280,9 @@ class Repo(private val ctx: Context) {
     // ---------- kanaly ----------
     @Synchronized private fun base(): List<Base> = baseC ?: run {
         val src = sourcesNow().filter { it.enabled }.associateBy { it.id }
-        db.readableDatabase.rawQuery("SELECT src,key,pos,name,logo,grp,tvgid,url,ua,ref,shift FROM channel ORDER BY src,pos", null).rows { c ->
+        db.readableDatabase.rawQuery("SELECT src,key,pos,name,logo,grp,tvgid,url,ua,ref,shift,arch FROM channel ORDER BY src,pos", null).rows { c ->
             src[c.getLong(0)]?.let { s ->
-                Base("${s.id}:${c.getString(1)}", s, RawCh(c.getString(3), c.getString(4), c.getString(5), c.getString(6), c.getString(7), c.getString(1), c.getString(8), c.getString(9), c.getInt(10)), c.getInt(2))
+                Base("${s.id}:${c.getString(1)}", s, RawCh(c.getString(3), c.getString(4), c.getString(5), c.getString(6), c.getString(7), c.getString(1), c.getString(8), c.getString(9), c.getInt(10), c.getString(11).orEmpty()), c.getInt(2))
             }
         }.filterNotNull().also { baseC = it }
     }
@@ -275,7 +302,8 @@ class Repo(private val ctx: Context) {
      * program prirazeny primo k tomuto zdroji, vlastni program zdroje, ostatni programy urcene pro vsechny.
      * V kazdem kroku nejdriv podle tvg-id, pak podle nazvu. Prednost ma program, ve kterem opravdu nejake porady jsou.
      */
-    @Synchronized private fun matches(): Map<String, EpgRow> = matchC ?: run {
+    /** all=false: jen kanaly, ktere se opravdu zobrazuji (rychlejsi start u velkych playlistu) */
+    @Synchronized private fun matches(all: Boolean = false): Map<String, EpgRow> = (if (all) matchAllC else matchC) ?: run {
         val byKey = HashMap<String, EpgRow>()
         val byId = HashMap<Long, HashMap<String, EpgRow>>(); val byName = HashMap<Long, HashMap<String, EpgRow>>()
         for (e in epgRows()) {
@@ -291,9 +319,10 @@ class Repo(private val ctx: Context) {
             val free = src.filter { it.targets.isBlank() }.map { it.id }
             listOf(mine, free.filter { it == p }, free.filter { it != p })
         }
-        val tw = tweaks()
+        val tw = tweaks(); val vv = if (all) null else vis()
         val m = HashMap<String, EpgRow>()
         for (b in base()) {
+            if (vv != null && (tw[b.id]?.hidden == true || !vv.on(b.src.id, b.raw.group))) continue
             val manual = tw[b.id]?.epg
             if (manual != null) { byKey[manual]?.let { m[b.id] = it }; continue }      // "" = uzivatel program nechce
             val id = b.raw.tvgId.lowercase(); val n = Names.norm(b.raw.name)
@@ -305,7 +334,7 @@ class Repo(private val ctx: Context) {
             }
             (hit ?: empty)?.let { m[b.id] = it }
         }
-        m.also { matchC = it }
+        m.also { if (all) matchAllC = it else matchC = it }
     }
 
     /** vlastni poradi skupin; co nema poradi, zustane v poradi ze zdroje a jde za vlastnimi */
@@ -330,15 +359,20 @@ class Repo(private val ctx: Context) {
     private fun shiftOf(b: Base, tw: Tweak?, e: EpgRow?, srcShift: Map<Long, Int>) = b.raw.shiftMin + (tw?.shift ?: 0) + (e?.let { srcShift[it.src] } ?: 0)
 
     suspend fun channels(all: Boolean = false, alphabetical: Boolean = false): Result = io {
-        val base = base(); val tw = tweaks(); val m = matches(); val v = vis()
+        val t0 = System.currentTimeMillis()
+        val base = base(); val tw = tweaks(); val t1 = System.currentTimeMillis(); val m = matches(all); val v = vis(); val t2 = System.currentTimeMillis()
         val ss = sourcesNow().associate { it.id to it.shiftMin }
         val t = now()
         // vsechny porady kolem "ted" jednim dotazem; posun casu se pricte az potom
         val span = 14 * 3600L
         val near = HashMap<Long, ArrayList<Prog>>()
-        edb.readableDatabase.rawQuery("SELECT cid,start,stop,title FROM prog WHERE stop>? AND start<? ORDER BY start", arrayOf("${t - span}", "${t + span}")).use { c ->
-            while (c.moveToNext()) near.getOrPut(c.getLong(0)) { ArrayList() } += Prog(c.getString(3), c.getLong(1), c.getLong(2))
+        // jen pro kanaly, ktere se zobrazuji (index cid,start); dotaz na vsechny kanaly programu trval u velkych souboru i 9 s
+        for (chunk in m.values.map { it.cid }.distinct().chunked(300)) {
+            edb.readableDatabase.rawQuery("SELECT cid,start,stop,title FROM prog WHERE cid IN (${chunk.joinToString(",")}) AND stop>? AND start<? ORDER BY start", arrayOf("${t - span}", "${t + span}")).use { c ->
+                while (c.moveToNext()) near.getOrPut(c.getLong(0)) { ArrayList() } += Prog(c.getString(3), c.getLong(1), c.getLong(2))
+            }
         }
+        val t3 = System.currentTimeMillis()
         val sorted = if (alphabetical) {
             val col = Collator.getInstance(Locale("cs"))
             base.map { it to col.getCollationKey(tw[it.id]?.name ?: it.raw.name) }.sortedWith { a, b -> a.second.compareTo(b.second) }.map { it.first }
@@ -360,8 +394,10 @@ class Repo(private val ctx: Context) {
             val a = if (i >= 0) at(i) else null
             val live = a != null && a.start <= t
             out += Ch(b.id, if (hid) 0 else num, w?.name ?: b.raw.name, b.raw.name, b.raw.logo, b.raw.group, w?.fav == true, w?.hidden == true,
-                e?.name, if (live) a else null, if (live) at(i + 1) else a, b.raw.url, b.raw.ua, b.raw.referer, w?.shift ?: 0)
+                e?.name, if (live) a else null, if (live) at(i + 1) else a, b.raw.url, b.raw.ua, b.raw.referer, w?.shift ?: 0, b.raw.arch)
         }
+        val t4 = System.currentTimeMillis()
+        if (t4 - t0 > 1500) Log.i("RYCHLOST", "kanály: kanály ${t1 - t0} ms, párování programu ${t2 - t1} ms (${m.size} z ${base.size}), program kolem teď ${t3 - t2} ms, sestavení seznamu ${t4 - t3} ms, celkem ${t4 - t0} ms")
         Result(out, byGroupOrder(groups.toList()))
     }
 
@@ -383,16 +419,20 @@ class Repo(private val ctx: Context) {
     }
 
     @Volatile var guideUntil = 0L
+    @Volatile var guideSince = 0L
 
     /** Porady pro mrizku (bez popisu, ty se donacitaji az u vybraneho poradu). */
     suspend fun guide(from: Long, hours: Int): Map<String, List<Prog>> = io {
         val m = matches(); val tw = tweaks(); val ss = sourcesNow().associate { it.id to it.shiftMin }
         val to = from + hours * 3600L; val span = 14 * 3600L
         val by = HashMap<Long, ArrayList<Prog>>()
-        edb.readableDatabase.rawQuery("SELECT cid,start,stop,title FROM prog WHERE stop>? AND start<? ORDER BY start", arrayOf("${from - span}", "${to + span}")).use { c ->
-            while (c.moveToNext()) by.getOrPut(c.getLong(0)) { ArrayList() } += Prog(c.getString(3), c.getLong(1), c.getLong(2))
+        for (chunk in m.values.map { it.cid }.distinct().chunked(300)) {
+            edb.readableDatabase.rawQuery("SELECT cid,start,stop,title FROM prog WHERE cid IN (${chunk.joinToString(",")}) AND stop>? AND start<? ORDER BY start", arrayOf("${from - span}", "${to + span}")).use { c ->
+                while (c.moveToNext()) by.getOrPut(c.getLong(0)) { ArrayList() } += Prog(c.getString(3), c.getLong(1), c.getLong(2))
+            }
         }
         guideUntil = edb.readableDatabase.rawQuery("SELECT MAX(stop) FROM prog", null).use { if (it.moveToFirst()) it.getLong(0) else 0L }
+        guideSince = edb.readableDatabase.rawQuery("SELECT MIN(start) FROM prog", null).use { if (it.moveToFirst()) it.getLong(0) else 0L }
         val out = HashMap<String, List<Prog>>()
         for (b in base()) {
             val e = m[b.id] ?: continue
@@ -404,7 +444,7 @@ class Repo(private val ctx: Context) {
 
     suspend fun epgChannels(): List<EpgCh> = io { epgRows().map { EpgCh(it.key, it.name) }.sortedBy { it.name.lowercase() } }
     fun epgSourceOf(key: String): Long = key.substringBefore('|').toLongOrNull() ?: 0L
-    suspend fun epgCount(): Pair<Int, Int> = io { matches().size to base().size }
+    suspend fun epgCount(): Pair<Int, Int> = io { matches(true).size to base().size }
 
     // ---------- upravy uzivatele ----------
     private fun tweak(id: String, f: ContentValues.() -> Unit) {

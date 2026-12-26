@@ -16,6 +16,7 @@ object M3u {
         var cur: RawCh? = null
         var grp = ""
         var first = true
+        var gType = ""; var gDays = 0; var gSrc = ""
         input.bufferedReader(Charsets.UTF_8).forEachLine { raw ->
             val line = raw.trim().removePrefix("\uFEFF")
             if (line.isEmpty()) return@forEachLine
@@ -29,6 +30,7 @@ object M3u {
                 line.startsWith("#EXTM3U", true) -> {
                     val a = attrs(line)
                     epg = a["x-tvg-url"] ?: a["url-tvg"] ?: a["tvg-url"] ?: ""
+                    gType = a["catchup"] ?: a["catchup-type"] ?: ""; gDays = a["catchup-days"]?.toIntOrNull() ?: 0; gSrc = a["catchup-source"] ?: ""
                 }
                 line.startsWith("#EXTINF", true) -> { cur = info(line); grp = "" }
                 line.startsWith("#EXTGRP:", true) -> grp = line.substringAfter(':').trim()
@@ -53,6 +55,7 @@ object M3u {
                         !url.contains("://") -> {}                                   // neni to adresa
                         VOD.containsMatchIn(url.substringBefore('?')) -> skipped++     // filmy a serialy: jen ziva TV
                         else -> out += c.copy(url = url, ua = ua, referer = ref,
+                            arch = if (c.arch.isNotEmpty()) c.arch else if (gType.isNotEmpty()) Archive.m3u(gType, gDays, gSrc) else "",
                             group = c.group.ifEmpty { grp }.ifEmpty { "Ostatní" })
                     }
                 }
@@ -75,7 +78,10 @@ object M3u {
         }
         val name = (if (at >= 0) line.substring(at + 1).trim() else "").ifEmpty { a["tvg-name"].orEmpty() }.ifEmpty { a["tvg-id"].orEmpty() }.ifEmpty { "Kanál" }
         val shift = a["tvg-shift"]?.replace(',', '.')?.toFloatOrNull() ?: 0f
-        return RawCh(name, a["tvg-logo"].orEmpty(), a["group-title"].orEmpty(), a["tvg-id"].orEmpty(), "",
+        val ct = a["catchup"] ?: a["catchup-type"] ?: ""
+        val days = a["catchup-days"]?.toIntOrNull() ?: a["tvg-rec"]?.toIntOrNull() ?: a["timeshift"]?.toIntOrNull() ?: 0
+        val arch = if (ct.isNotEmpty() && ct != "0" && !ct.equals("none", true)) Archive.m3u(ct, days, a["catchup-source"].orEmpty()) else ""
+        return RawCh(name, a["tvg-logo"].orEmpty(), a["group-title"].orEmpty(), a["tvg-id"].orEmpty(), "", arch = arch,
             shiftMin = (shift * 60).toInt().coerceIn(-24 * 60, 24 * 60))
     }
 

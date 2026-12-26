@@ -618,10 +618,10 @@ private fun GuideScreen(m: Model) {
         Box(Modifier.fillMaxWidth().height(216.dp).padding(end = 432.dp)) {
             Column {
                 Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
-                    for (d in 0..m.guideMaxDay()) {
+                    for (d in m.guideMinDay()..m.guideMaxDay()) {
                         val dt = Date(m.dayStart(d) * 1000)
                         val wd = fmtChip.format(dt).replaceFirstChar { it.uppercase() }
-                        val lbl = if (d == 0) "Dnes  $wd" else wd
+                        val lbl = if (d == 0) "Dnes  $wd" else if (d < 0) "$wd (zpět)" else wd
                         val weekend = java.util.Calendar.getInstance().apply { time = dt }.get(java.util.Calendar.DAY_OF_WEEK).let { it == java.util.Calendar.SATURDAY || it == java.util.Calendar.SUNDAY }
                         val on = d == m.guideDay
                         Text(lbl, color = if (on) Color.Black else if (weekend) Color(0xFFE8A24B) else Color(0xFFC9D1DC), fontSize = 14.sp, maxLines = 1, fontWeight = if (on) FontWeight.Bold else FontWeight.Normal,
@@ -632,7 +632,7 @@ private fun GuideScreen(m: Model) {
                 Text(sel?.first?.let { "${it.num}  ${it.name}" } ?: "", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 val p = sel?.second
                 Text(p?.title ?: if (sel != null) "Bez programu" else "", color = Color.White, fontSize = 20.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                if (p != null) Text("${hm(p.start)} - ${hm(p.stop)}   (${(p.stop - p.start) / 60} min)", color = Dim, fontSize = 16.sp)
+                if (p != null) Text("${hm(p.start)} - ${hm(p.stop)}   (${(p.stop - p.start) / 60} min)" + (if (p.stop <= now && sel != null && m.canArchive(sel.first, p)) "   ·   OK = přehrát z archivu" else ""), color = Dim, fontSize = 16.sp)
                 if (p != null && m.guideDesc.isNotEmpty()) Text(m.guideDesc, color = Color(0xFFDDE2EA), fontSize = 15.sp, maxLines = 4, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
             }
         }
@@ -717,7 +717,7 @@ private fun GCell(c: Ch, p: Prog?, title: String, widthMin: Float, requester: Bo
                     ensure(startMin, startMin + widthMin); m.guideFocus(c, p)
                 }
             }
-            .clickable { m.guidePlay(c) }
+            .clickable { if (p != null && p.stop <= m.nowSec && m.canArchive(c, p)) m.playArchive(c, p) else m.guidePlay(c) }
             .padding(horizontal = 8.dp, vertical = 6.dp),
         contentAlignment = Alignment.CenterStart,
     ) {
@@ -827,6 +827,7 @@ private fun Dialogs(m: Model, d: Dlg) {
             val has = m.channels.isNotEmpty()
             if (has) {
                 Btn("Program kanálu", first = true) { m.current?.let { m.openEpg(it) } }
+                m.current?.let { c -> m.progFor(c)?.takeIf { m.canArchive(c, it) }?.let { p -> Btn("Pořad od začátku (archiv)") { m.playArchive(c, p) } } }
                 Btn("Mřížka programu") { m.openGuide() }
                 Btn("Seznam kanálů") { close(); m.openList() }
                 Btn("Zvuk (stopa)") { m.dialog = Dlg.Audio }
@@ -959,11 +960,12 @@ private fun EpgDialog(m: Model, c: Ch) {
                                     .background(if (f) Color(0x883A4658) else if (live) Color(0x55735420) else Color(0x22FFFFFF))
                                     .border(if (f) 2.dp else 0.dp, if (f) Accent else Color.Transparent, RoundedCornerShape(8.dp))
                                     .onFocusChanged { f = it.isFocused; if (it.isFocused) sel = p }
-                                    .clickable { m.dialog = null; m.mode = Mode.PLAY; if (c.id != m.current?.id) m.play(c) }.padding(horizontal = 12.dp, vertical = 9.dp),
+                                    .clickable { if (past && m.canArchive(c, p)) m.playArchive(c, p) else { m.dialog = null; m.mode = Mode.PLAY; if (c.id != m.current?.id) m.play(c) } }.padding(horizontal = 12.dp, vertical = 9.dp),
                             ) {
                                 Text(dayTime(p.start, now), color = if (live) Accent else Dim, fontSize = 16.sp, modifier = Modifier.width(100.dp))
                                 Text(p.title, color = if (past) Dim else Color.White, fontSize = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                                 if (live) Text(" TEĎ", color = Accent, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                                else if (past && m.canArchive(c, p)) Text(" ARCHIV", color = Accent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                             }
                         }
                     }
@@ -972,6 +974,7 @@ private fun EpgDialog(m: Model, c: Ch) {
                         if (p != null) {
                             Text(p.title, color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.SemiBold, maxLines = 3, overflow = TextOverflow.Ellipsis)
                             Text("${hm(p.start)} - ${hm(p.stop)}   (${(p.stop - p.start) / 60} min)", color = Dim, fontSize = 15.sp, modifier = Modifier.padding(vertical = 6.dp))
+                            if (p.stop <= now && m.canArchive(c, p)) Text("OK = přehrát z archivu", color = Accent, fontSize = 15.sp, modifier = Modifier.padding(bottom = 6.dp))
                             Text(p.desc.ifEmpty { "Popis pořadu není k dispozici." }, color = Color(0xFFDDE2EA), fontSize = 16.sp, maxLines = 12, overflow = TextOverflow.Ellipsis)
                         }
                     }

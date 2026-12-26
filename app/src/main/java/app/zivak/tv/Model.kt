@@ -88,7 +88,7 @@ val SUB_COLOR_NAMES = listOf("Bílá", "Žlutá", "Zelená", "Azurová")
 val SUB_COLOR = listOf(0xFFFFFFFF.toInt(), 0xFFFFE23B.toInt(), 0xFF7CFF7C.toInt(), 0xFF6EE7F5.toInt())
 val SUB_BG_NAMES = listOf("Bez pozadí (jen obrys)", "Poloprůhledné", "Černé")
 val REFRESH_HOURS = listOf(6, 12, 24)
-val PAST_HOURS = listOf(6, 24, 72)
+val PAST_HOURS = listOf(6, 24, 72, 168, 240)
 val FUTURE_DAYS = listOf(1, 3, 5, 7)
 val ZOOM_NAMES = listOf("celý obraz", "napůl (vyplní displej)", "bez černých pruhů", "přiblížit (ořízne kraje)", "vlastní (prsty)")
 val UA_NAMES = listOf("Živák (výchozí)", "Jako VLC", "Vlastní")
@@ -254,6 +254,7 @@ class Model(private val act: MainActivity) {
     var guideLoading by mutableStateOf(false)
     var guideSel by mutableStateOf<Pair<Ch, Prog?>?>(null)
     var guideUntil by mutableLongStateOf(0L)
+    var guideSince by mutableLongStateOf(0L)
     var guideBusy by mutableStateOf(false)       // behem prepnuti dne se mrizka skryje a kurzor se nesmi "ukazovat" na jinych kanalech
 
     private var streamStopped = false
@@ -329,7 +330,7 @@ class Model(private val act: MainActivity) {
                                 delay(2000)
                                 if (player === p) { if (vodNow == null) p.seekToDefaultPosition(); p.prepare() }
                             }
-                        } else playError = explain(error)
+                        } else playError = if (archiveCh != null) "Archiv se nepodařilo přehrát. Server ho pro tenhle pořad možná nemá" else explain(error)
                     }
                     override fun onVideoSizeChanged(vs: androidx.media3.common.VideoSize) {
                         if (vs.width > 0 && vs.height > 0) { vidW = (vs.width * (if (vs.pixelWidthHeightRatio > 0f) vs.pixelWidthHeightRatio else 1f)).toInt(); vidH = vs.height }
@@ -660,7 +661,7 @@ class Model(private val act: MainActivity) {
 
 
     // ================= filmy a serialy (Xtream, jen kdyz je zdroj ma zapnute) =================
-    data class VodNow(val key: String, val title: String, val url: String, val item: Xtream.VodItem?)
+    data class VodNow(val key: String, val title: String, val url: String, val item: Xtream.VodItem?, val ua: String = "", val ref: String = "")
 
     var vodTab by mutableIntStateOf(0)                      // 0 filmy, 1 serialy
     var vodSrcId by mutableLongStateOf(0L)
@@ -672,6 +673,10 @@ class Model(private val act: MainActivity) {
     var vodSearch by mutableStateOf("")
     var vodSeries by mutableStateOf<Xtream.VodItem?>(null)
     var vodEps by mutableStateOf<List<Xtream.VodEp>>(emptyList())
+    var vodDetail by mutableStateOf<Xtream.VodItem?>(null)          // film, jehoz detail je otevreny
+    var vodInfo by mutableStateOf<Xtream.VodInfo?>(null)            // popis ze serveru (u serialu i filmu)
+    var vodInfoBusy by mutableStateOf(false)
+    private var infoJob: Job? = null
     var vodBusy by mutableStateOf(false)
     var vodErr by mutableStateOf("")
     var vodNow by mutableStateOf<VodNow?>(null)
@@ -694,7 +699,7 @@ class Model(private val act: MainActivity) {
         if (vodNow == null) { player.stop(); player.clearMediaItems(); streamStopped = true }
         previewId = null
         mode = Mode.VOD
-        vodSeries = null
+        vodSeries = null; vodDetail = null; vodInfo = null
         if (vodSrcId == 0L || vodSources.none { it.id == vodSrcId }) vodSrcId = vodSources.first().id
         loadVodCats()
     }
@@ -704,12 +709,13 @@ class Model(private val act: MainActivity) {
     fun vodBack() {
         when {
             vodNow != null -> stopVodPlayback(true)
-            vodSeries != null -> { vodSeries = null; vodEps = emptyList(); vodErr = "" }
+            vodDetail != null -> { infoJob?.cancel(); vodDetail = null; vodInfo = null; vodInfoBusy = false }
+            vodSeries != null -> { vodSeries = null; vodEps = emptyList(); vodErr = ""; vodInfo = null }
             else -> closeVod()
         }
     }
 
-    fun chooseVodTab(t: Int) { if (t == vodTab) return; vodTab = t; vodSeries = null; loadVodCats() }
+    fun chooseVodTab(t: Int) { if (t == vodTab) return; vodTab = t; vodSeries = null; vodDetail = null; loadVodCats() }
     fun cycleVodSource() {
         val l = vodSources; if (l.size < 2) return
         vodSrcId = l[(l.indexOfFirst { it.id == vodSrc?.id } + 1) % l.size].id
@@ -723,6 +729,7 @@ class Model(private val act: MainActivity) {
             try { val r = withContext(kotlinx.coroutines.Dispatchers.IO) { work() }; done(r) }
             catch (e: kotlinx.coroutines.CancellationException) { throw e }
             catch (e: Exception) { onErr(Net.explain(e)) }
+            catch (e: OutOfMemoryError) { vodCache.clear(); Log.i("PAD", "Nedostatek pameti u katalogu filmu"); onErr("Katalog serveru je na tento telefon příliš velký. Zkus procházet po kategoriích.") }
             vodBusy = false
         }
     }
@@ -740,6 +747,7 @@ class Model(private val act: MainActivity) {
     }
 
     fun pickVodCat(id: String) {
+        vodDetail = null; vodInfo = null
         val s = vodSrc ?: return
         val series = vodTab == 1
         vodCat = id
@@ -769,27 +777,49 @@ class Model(private val act: MainActivity) {
         vodCat = "#s"; vodItems = emptyList()
         val ik = "i|${s.id}|$series|"
         val want = Names.plain(vodSearch)
-        fun filt(l: List<Xtream.VodItem>) = l.filter { Names.plain(it.name).contains(want) }.take(300)
-        @Suppress("UNCHECKED_CAST") val hit = vodCache[ik] as? List<Xtream.VodItem>
-        if (hit != null) { vodItems = filt(hit); if (vodItems.isEmpty()) vodErr = "Nic nenalezeno"; return }
-        vodLoad(work = { Xtream.vodItems(s, series, "") }) { l ->
-            vodCache[ik] = l
-            if (vodCat == "#s") { vodItems = filt(l); if (vodItems.isEmpty()) vodErr = "Nic nenalezeno" }
+        // katalog se cte po proudu a drzi se jen nalezene (max 300), cely se do pameti nikdy nenacita
+        val qk = ik + want
+        @Suppress("UNCHECKED_CAST") val hit = vodCache[qk] as? List<Xtream.VodItem>
+        if (hit != null) { vodItems = hit; if (vodItems.isEmpty()) vodErr = "Nic nenalezeno"; return }
+        vodLoad(work = { Xtream.vodItems(s, series, "", { n -> Names.plain(n).contains(want) }, 300) }) { l ->
+            vodCache[qk] = l
+            if (vodCat == "#s") { vodItems = l; if (l.isEmpty()) vodErr = "Nic nenalezeno" }
         }
     }
 
     fun openVodItem(it: Xtream.VodItem) {
         val s = sources.firstOrNull { x -> x.id == it.src } ?: return
+        vodInfo = null
         if (it.series) {
             vodSeries = it; vodEps = emptyList()
             val ek = "e|${s.id}|${it.id}"
-            @Suppress("UNCHECKED_CAST") val hit = vodCache[ek] as? List<Xtream.VodEp>
-            if (hit != null) { vodEps = hit; return }
-            vodLoad(work = { Xtream.seriesEpisodes(s, it.id) }) { l ->
-                vodCache[ek] = l; vodEps = l
-                if (l.isEmpty()) vodErr = "Server k seriálu nenabízí žádné epizody"
+            @Suppress("UNCHECKED_CAST") val hit = vodCache[ek] as? Xtream.SeriesData
+            if (hit != null) { vodEps = hit.eps; vodInfo = hit.info; return }
+            vodLoad(work = { Xtream.seriesEpisodes(s, it.id) }) { d ->
+                vodCache[ek] = d; vodEps = d.eps; vodInfo = d.info
+                if (d.eps.isEmpty()) vodErr = "Server k seriálu nenabízí žádné epizody"
             }
-        } else askVod(VodNow(vodKey(s.id, false, it.id), it.name, Xtream.movieUrl(s, it.id, it.ext), it))
+        } else {
+            vodDetail = it
+            val ik = "i|${s.id}|${it.id}"
+            (vodCache[ik] as? Xtream.VodInfo)?.let { vodInfo = it; return }
+            vodInfoBusy = true
+            infoJob?.cancel()
+            infoJob = scope.launch {
+                try {
+                    val inf = withContext(kotlinx.coroutines.Dispatchers.IO) { Xtream.vodInfo(s, it.id) }
+                    vodCache[ik] = inf; if (vodDetail?.id == it.id) vodInfo = inf
+                } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                catch (_: Exception) { if (vodDetail?.id == it.id) vodInfo = Xtream.VodInfo() }
+                vodInfoBusy = false
+            }
+        }
+    }
+
+    /** spusti film z detailu (nabidne pokracovani, kdyz je rozkoukany) */
+    fun playVodDetail(it: Xtream.VodItem) {
+        val s = sources.firstOrNull { x -> x.id == it.src } ?: return
+        askVod(VodNow(vodKey(s.id, false, it.id), it.name, Xtream.movieUrl(s, it.id, it.ext), it))
     }
 
     fun openVodEpisode(e: Xtream.VodEp) {
@@ -799,6 +829,8 @@ class Model(private val act: MainActivity) {
     }
 
     fun vodEpTitle(ser: Xtream.VodItem, e: Xtream.VodEp) = "${ser.name}  S%02dE%02d".format(e.season, e.num) + if (e.title.isNotBlank() && !e.title.equals(ser.name, true)) " – ${e.title}" else ""
+
+    fun vodWatchedPos(it: Xtream.VodItem): Long = prefs.getLong("vp_${vodKey(it.src, false, it.id)}", 0L)
 
     fun vodWatched(key: String) = prefs.getLong("vp_$key", 0L) > 0L
 
@@ -821,7 +853,7 @@ class Model(private val act: MainActivity) {
         n.item?.let { addVodRecent(it) }
         if (background) return
         try {
-            httpFactory.setUserAgent(userAgent()); httpFactory.setDefaultRequestProperties(emptyMap())
+            httpFactory.setUserAgent(n.ua.ifBlank { userAgent() }); httpFactory.setDefaultRequestProperties(if (n.ref.isBlank()) emptyMap() else mapOf("Referer" to n.ref))
             val md = androidx.media3.common.MediaMetadata.Builder().setTitle(n.title).setDisplayTitle(n.title).build()
             player.setMediaItem(MediaItem.Builder().setUri(n.url).setMediaMetadata(md).build(), startMs)
             player.prepare()
@@ -860,6 +892,26 @@ class Model(private val act: MainActivity) {
         vodAudio = if (ok) "Zvuk: " + parts.joinToString(", ") else "Zvuk (" + parts.joinToString(", ") + ") toto zařízení nepřehraje. Zkus ve výběru Zvuk (žlutá) vypnout Průchod zvuku"
     }
 
+    // ---- archiv (zpetne prehravani) ----
+    var archiveCh: Ch? = null
+
+    fun canArchive(c: Ch, p: Prog?) = p != null && Archive.can(c.arch, p, System.currentTimeMillis() / 1000)
+
+    /** pusti porad z archivu; po skonceni nebo Zpet se vrati na zivy kanal */
+    fun playArchive(c: Ch, p: Prog) {
+        val now = System.currentTimeMillis() / 1000
+        val u = if (Archive.can(c.arch, p, now)) Archive.url(c, p, now) else null
+        if (u == null) { say("Tenhle pořad není v archivu"); return }
+        val fmt = java.text.SimpleDateFormat("d. M. HH:mm", Locale("cs"))
+        Log.i("ARCHIV", "${c.name}: ${p.title} (${fmt.format(java.util.Date(p.start * 1000))}), typ ${c.arch.substringBefore('\u001F')}")
+        previewJob?.cancel(); previewId = null
+        dialog = null
+        if (vodNow != null) { vodTick?.cancel(); player.stop(); player.clearMediaItems(); vodNow = null }
+        archiveCh = c; current = c
+        mode = Mode.VOD
+        startVod(VodNow("arch|${c.id}|${p.start}", "${c.name}  ·  ${p.title}  (${fmt.format(java.util.Date(p.start * 1000))})", u, null, c.ua, c.referer), 0)
+    }
+
     fun showVodOverlay() { vodOverlay = true; vodOverlayTick++ }
 
     fun vodSeek(delta: Long) {
@@ -879,6 +931,7 @@ class Model(private val act: MainActivity) {
 
     private fun saveVodPos() {
         val n = vodNow ?: return
+        if (n.key.startsWith("arch|")) return
         val pos = player.currentPosition; val dur = player.duration
         if (player.mediaItemCount == 0) return
         val e = prefs.edit()
@@ -893,6 +946,7 @@ class Model(private val act: MainActivity) {
         player.stop(); player.clearMediaItems()
         vodNow = null; vodOverlay = false; playError = ""; paused = false
         streamStopped = true
+        archiveCh?.let { c -> archiveCh = null; mode = Mode.PLAY; play(c); return }
         if (backToBrowse && vodCat == "#r") pickVodCat("#r")
     }
 
@@ -1136,6 +1190,15 @@ class Model(private val act: MainActivity) {
         return dayStart(guideDay)
     }
 
+    /** nejstarsi den (zaporne cislo = dny zpet), na ktery je program ulozeny; nejvic podle volby "Uchovat program zpetne" */
+    fun guideMinDay(): Int {
+        val maxBack = pastHours / 24
+        if (maxBack <= 0 || guideSince <= 0L) return 0
+        var d = 0
+        while (d > -maxBack && guideSince < dayStart(d)) d--
+        return d
+    }
+
     /** posledni den (0 = dnes), na ktery je program stazeny; bez udaje 6 */
     fun guideMaxDay(): Int {
         if (guideUntil <= 0L) return 6
@@ -1154,13 +1217,20 @@ class Model(private val act: MainActivity) {
         loadGuide()
     }
 
+    private var lastGuideLog = ""
+    private fun logGuideRange() {
+        val f = java.text.SimpleDateFormat("dd.MM. HH:mm", java.util.Locale.US)
+        val s = "mřížka: program od ${f.format(java.util.Date(guideSince * 1000))} do ${f.format(java.util.Date(guideUntil * 1000))}, dny ${guideMinDay()} až ${guideMaxDay()}"
+        if (s != lastGuideLog) { lastGuideLog = s; Log.i("MRIZKA", s) }
+    }
+
     private fun loadGuide() {
         guideT0 = guideStart()
         guideSel = null
         guideGoto = null
         scope.launch {
             guideLoading = true
-            try { guide = repo.guide(guideT0, 24); guideUntil = repo.guideUntil } catch (e: Exception) { message = "Program nejde načíst: ${e.message}" }
+            try { guide = repo.guide(guideT0, 24); guideUntil = repo.guideUntil; guideSince = repo.guideSince; logGuideRange() } catch (e: Exception) { message = "Program nejde načíst: ${e.message}" }
             guideLoading = false
         }
     }
@@ -1178,7 +1248,7 @@ class Model(private val act: MainActivity) {
     }
 
     fun guideShift(d: Int) {
-        val n = (guideDay + d).coerceIn(0, guideMaxDay())
+        val n = (guideDay + d).coerceIn(guideMinDay(), guideMaxDay())
         if (n != guideDay) {
             guideBusy = true
             val chId = guideSel?.first?.id ?: guideRestore?.first ?: current?.id
@@ -1383,7 +1453,7 @@ class Model(private val act: MainActivity) {
         dialog = Dlg.Epg(c)
         epgProgs = emptyList(); epgLoading = true
         scope.launch {
-            try { epgProgs = repo.epg(c.id, 168, past = 2) } catch (_: Exception) {}
+            try { epgProgs = repo.epg(c.id, 168, past = if (c.arch.isNotEmpty()) (Archive.days(c.arch).takeIf { it > 0 } ?: 7).coerceAtMost(10) * 24 else 2) } catch (_: Exception) {}
             epgLoading = false
         }
     }
@@ -1531,7 +1601,7 @@ class Model(private val act: MainActivity) {
     fun stopSession() { try { msession?.release() } catch (_: Throwable) {}; msession = null }
 
     /** program, ktery ted bezi na kanalu (z EPG); null kdyz EPG neni */
-    private fun progFor(c: Ch): Prog? {
+    fun progFor(c: Ch): Prog? {
         val n = System.currentTimeMillis() / 1000
         return c.now?.takeIf { n in it.start until it.stop } ?: c.next?.takeIf { n in it.start until it.stop }
     }

@@ -95,22 +95,26 @@ internal fun VodScreen(m: Model) {
         else Text("Držet OK na filmu nebo seriálu: oblíbené, ke shlédnutí, shlédnuto", color = Color(0xFF6C7482), fontSize = 13.sp)
         Spacer(Modifier.height(6.dp))
         val ser = m.vodSeries
-        if (ser != null) Episodes(m, ser)
+        val det = m.vodDetail
+        if (det != null) Detail(m, det)
+        else if (ser != null) Episodes(m, ser)
         else Row(Modifier.fillMaxSize()) {
+            val uniqCats = remember(m.vodCats) { m.vodCats.distinctBy { it.id } }
+            val uniqItems = remember(m.vodItems) { m.vodItems.distinctBy { "${it.src}|${it.series}|${it.id}" } }
             LazyColumn(Modifier.width(250.dp).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 item { Chip("Naposledy sledované", m.vodCat == "#r", Modifier.fillMaxWidth(), firstFr) { m.pickVodCat("#r") } }
                 item { Chip("★ Oblíbené", m.vodCat == "#f", Modifier.fillMaxWidth()) { m.pickVodCat("#f") } }
                 item { Chip("Ke shlédnutí", m.vodCat == "#l", Modifier.fillMaxWidth()) { m.pickVodCat("#l") } }
                 item { Chip("✓ Shlédnuto", m.vodCat == "#v", Modifier.fillMaxWidth()) { m.pickVodCat("#v") } }
                 if (m.vodSearch.isNotEmpty()) item { Chip("Hledání: ${m.vodSearch}", m.vodCat == "#s", Modifier.fillMaxWidth()) { m.runVodSearch(m.vodSearch) } }
-                items(m.vodCats, key = { it.id }) { c -> Chip(c.name, m.vodCat == c.id, Modifier.fillMaxWidth()) { m.pickVodCat(c.id) } }
+                items(uniqCats, key = { it.id }) { c -> Chip(c.name, m.vodCat == c.id, Modifier.fillMaxWidth()) { m.pickVodCat(c.id) } }
             }
             Spacer(Modifier.width(16.dp))
             if (m.vodItems.isEmpty() && !m.vodBusy && m.vodErr.isEmpty())
                 Text(if (m.vodCat == "#r") "Tady se objeví, co jsi naposledy pustil. Vyber vlevo kategorii." else "", color = Dim, fontSize = 17.sp)
             LazyVerticalGrid(GridCells.Adaptive(138.dp), Modifier.fillMaxSize(), state = gridState,
                 horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                items(m.vodItems, key = { it.series.toString() + it.id }) { it -> Poster(m, it) }
+                items(uniqItems, key = { "${it.src}|${it.series}|${it.id}" }) { it -> Poster(m, it) }
             }
         }
     }
@@ -144,6 +148,53 @@ private fun Badge(t: String) {
     Text(t, color = Accent, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clip(RoundedCornerShape(5.dp)).background(Color(0xCC000000)).padding(horizontal = 5.dp, vertical = 1.dp))
 }
 
+private fun metaLine(i: Xtream.VodInfo, rate: String): String {
+    val parts = mutableListOf<String>()
+    if (i.year.isNotBlank()) parts += i.year
+    if (i.genre.isNotBlank()) parts += i.genre
+    if (i.duration.isNotBlank()) parts += i.duration.let { d -> if (d.all { it.isDigit() }) "$d min" else d }
+    if (i.country.isNotBlank()) parts += i.country
+    val r = i.rating.ifBlank { rate }
+    if (r.isNotBlank()) parts += "hodnocení $r"
+    return parts.joinToString("   ·   ")
+}
+
+/** Detail filmu: plakat a popis tak, jak je poslal server. */
+@Composable
+private fun Detail(m: Model, d: Xtream.VodItem) {
+    val fr = remember { FocusRequester() }
+    LaunchedEffect(d.id) { delay(150); try { fr.requestFocus() } catch (_: Exception) {} }
+    val info = m.vodInfo
+    Row(Modifier.fillMaxSize()) {
+        Box(Modifier.width(210.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(10.dp)).background(Color(0xFF222A36)), contentAlignment = Alignment.Center) {
+            Text(d.name.take(2).uppercase(), color = Dim, fontSize = 36.sp)
+            val pic = d.poster.ifEmpty { info?.cover.orEmpty() }
+            if (pic.isNotEmpty()) AsyncImage(model = pic, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+        }
+        Column(Modifier.weight(1f).padding(start = 24.dp)) {
+            Text(d.name, color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (info != null) metaLine(info, d.rating).takeIf { it.isNotEmpty() }?.let { Text(it, color = Accent, fontSize = 16.sp, modifier = Modifier.padding(top = 6.dp)) }
+            Spacer(Modifier.height(8.dp))
+            when {
+                m.vodInfoBusy || info == null -> Text("Načítám popis ze serveru...", color = Dim, fontSize = 16.sp)
+                else -> {
+                    if (info.director.isNotBlank()) Text("Režie: ${info.director}", color = Color(0xFFC9D1DC), fontSize = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    if (info.cast.isNotBlank()) Text("Hrají: ${info.cast}", color = Color(0xFFC9D1DC), fontSize = 15.sp, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
+                    Text(info.plot.ifBlank { "Server k tomuto filmu neposlal žádný popis." }, color = if (info.plot.isBlank()) Dim else Color(0xFFDDE2EA), fontSize = 17.sp,
+                        maxLines = 9, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp))
+                }
+            }
+            Spacer(Modifier.weight(1f))
+            val pos = m.vodWatchedPos(d)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Chip(if (pos > 30_000) "▶ Pokračovat / přehrát" else "▶ Přehrát", fr = fr) { m.playVodDetail(d) }
+                Chip("Oblíbené, ke shlédnutí…") { m.dialog = Dlg.VodItemMenu(d) }
+                Chip("‹ Zpět") { m.vodBack() }
+            }
+        }
+    }
+}
+
 @Composable
 private fun Episodes(m: Model, ser: Xtream.VodItem) {
     val fr = remember { FocusRequester() }
@@ -154,6 +205,12 @@ private fun Episodes(m: Model, ser: Xtream.VodItem) {
         Chip("Seriál: oblíbené, shlédnuto…", modifier = Modifier.padding(start = 16.dp)) { m.dialog = Dlg.VodItemMenu(ser) }
     }
     Spacer(Modifier.height(8.dp))
+    val inf = m.vodInfo
+    if (inf != null && !inf.isEmpty()) Column(Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
+        metaLine(inf, ser.rating).takeIf { it.isNotEmpty() }?.let { Text(it, color = Accent, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+        if (inf.cast.isNotBlank()) Text("Hrají: ${inf.cast}", color = Color(0xFFC9D1DC), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (inf.plot.isNotBlank()) Text(inf.plot, color = Color(0xFFDDE2EA), fontSize = 14.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
+    }
     val seasons = m.vodEps.groupBy { it.season }
     var firstDone = false
     LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(4.dp)) {

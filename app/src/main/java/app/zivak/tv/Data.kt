@@ -11,13 +11,13 @@ data class Ch(
     val id: String, val num: Int, val name: String, val origName: String, val logo: String,
     val group: String, val fav: Boolean, val hidden: Boolean,
     val epg: String?, val now: Prog?, val next: Prog?,
-    val url: String, val ua: String = "", val referer: String = "", val shiftMin: Int = 0,
+    val url: String, val ua: String = "", val referer: String = "", val shiftMin: Int = 0, val arch: String = "",
 )
 
 /** Kanal tak, jak prisel ze zdroje. */
 data class RawCh(
     val name: String, val logo: String, val group: String, val tvgId: String, val url: String,
-    val key: String = "", val ua: String = "", val referer: String = "", val shiftMin: Int = 0,
+    val key: String = "", val ua: String = "", val referer: String = "", val shiftMin: Int = 0, val arch: String = "",
 )
 
 data class EpgCh(val id: String, val name: String)
