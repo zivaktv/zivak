@@ -1,6 +1,6 @@
 # Živák: podrobný návod
 
-Platí pro verzi 0.2.4. Živák je **prázdný přehrávač živé televize**. Neobsahuje ani nenabízí žádné kanály, playlisty, přístupy ani program. Vše je jen mezi Živákem, tebou a internetem. Co si tam nahraješ, na to budeš koukat. Používej jen zdroje, ke kterým máš právo.
+Platí pro verzi 0.3.3. Živák je **prázdný přehrávač živé televize**. Neobsahuje ani nenabízí žádné kanály, playlisty, přístupy ani program. Vše je jen mezi Živákem, tebou a internetem. Co si tam nahraješ, na to budeš koukat. Používej jen zdroje, ke kterým máš právo.
 
 ## Obsah
 
@@ -56,6 +56,7 @@ Zdroj je buď **playlist s kanály** (M3U nebo Xtream), nebo **televizní progra
 
 ### Filmy a seriály (jen Xtream)
 - Otevři je z rychlé nabídky (**Filmy a seriály**), z **Nastavení** nebo tlačítkem **Filmy** v seznamu kanálů. Máš-li víc Xtream zdrojů se zapnutou funkcí, přepínáš mezi nimi v horní liště.
+- OK na filmu otevře **detail**: plakát, název a údaje (rok, žánr, délka, hodnocení, režie, herci, děj), a to jen tak, jak je pošle tvůj server. Co server neposlal, se nezobrazí. Odtud film spustíš tlačítkem **Přehrát** (nebo **Pokračovat**). U seriálu je popis nad seznamem dílů.
 - Vlevo jsou kategorie tak, jak je pošle server. Je tam i **Naposledy** a **Hledat**. Seriály mají seznam dílů po sezónách.
 - Při přehrávání: šipky doleva a doprava ±10 s (podržení ±30 s), nahoru a dolů ±1 minuta, OK pauza, červená mění režim obrazu, žlutá zvuk a modrá titulky. Na telefonu je ovládání dotykem s posuvníkem a tlačítky. Režim obrazu a přiblížení prsty fungují stejně jako u živé televize.
 - Živák si pamatuje místo, kde jsi skončil, a při dalším spuštění nabídne **Pokračovat od**. Další díl seriálu se spustí sám.
@@ -123,7 +124,8 @@ Tlačítka se liší podle ovladače. Co přesně ovladač posílá, uvidíš v 
 ### V mřížce programu
 - Šipky se pohybují po kanálech a pořadech.
 - **Žlutá** nebo kanál mínus: den zpět. **Modrá** nebo kanál plus: den dopředu. **Červená**: teď.
-- OK přehraje vybraný kanál.
+- OK přehraje vybraný kanál. U odvysílaného pořadu s archivem (viz kapitola Archiv) pustí pořad od začátku.
+- Dny zpět se nabízejí podle toho, kolik programu je uloženo (Nastavení, Televizní program, Uchovat zpětně).
 - V rohu se může ukazovat náhled kanálu (jde vypnout v nastavení).
 
 ## 5. Ovládání dotykem na telefonu
@@ -174,7 +176,7 @@ Pořadí skupin je společné pro všechny zdroje a projeví se i v seznamu kan�
 
 V seznamu kanálů podrž OK (nebo Menu) na kanálu. Možnosti:
 
-- **Program kanálu:** pořady na další dny.
+- **Program kanálu:** pořady na další dny. U kanálu s archivem i odvysílané pořady (označené ARCHIV).
 - **Přejmenovat:** přepíše název jen v Živákovi.
 - **Posunout o místo výš / níž:** ruční pořadí.
 - **Program (EPG):** automaticky, bez programu, nebo ručně vybraný z nabídky programu. Použij, když automatika nepřiřadí správný program.
@@ -220,7 +222,7 @@ V rychlé nabídce nebo v **Nastavení, Spustit usínání**: za 15, 30, 45, 60 
 
 **Přehrávání:** obraz na obrazovce, vyrovnávací paměť, AFR, průchod zvuku, zastavení videa v seznamu.
 
-**Televizní program:** kolik dnů dopředu stahovat, jak dlouho uchovat zpětně, náhled kanálu v mřížce.
+**Televizní program:** kolik dnů dopředu stahovat, jak dlouho uchovat zpětně (až 10 dní), náhled kanálu v mřížce.
 
 **Vzhled:** velikost písma, titulky (výška, barva, pozadí), průhlednost panelu, hodiny v rohu.
 
@@ -293,3 +295,16 @@ Pomoz tím, že napíšeš:
 ---
 
 Živák je svobodný software pod licencí GNU GPL v3. Zdrojové kódy a vydání jsou na GitHubu.
+
+
+## Archiv (zpětné přehrávání)
+
+Archiv je jen tam, kde ho nabízí tvůj zdroj. Živák žádný nemá a nic nepřidává. U Xtream zdroje se použije archiv serveru (timeshift), u playlistu M3U údaje catchup u kanálů.
+
+- **Kde ho najdeš:** v programu kanálu a v mřížce programu je u odvysílaných pořadů, které jsou v archivu, štítek ARCHIV. OK na takovém pořadu ho pustí od začátku.
+- **Právě běžící pořad od začátku:** podrž OK při sledování a vyber **Pořad od začátku (archiv)**.
+- **Ovládání:** šipky vlevo a vpravo přetáčí o 10 sekund, nahoru a dolů o minutu, OK dělá pauzu, žlutá a modrá otevírá zvuk a titulky. Zpět archiv zavře a vrátí tě na živý kanál.
+- **Jak dlouho zpět:** podle serveru (u Xtream údaj archivu serveru, u M3U catchup-days). Když není uvedeno, počítá se 7 dní.
+- **Když se pořad nepustí:** server ho možná nemá, i když ho ukazuje v programu. Ukáže se hláška a Zpět tě vrátí na živý kanál.
+- **Čas pořadu:** u Xtream se posílá v časovém pásmu serveru. Když pořad hraje o hodinu jinak, napiš mi, u kterého zdroje.
+- V Záznamu událostí je řádek ARCHIV (kanál a pořad). Adresa ani heslo v něm nejsou.
