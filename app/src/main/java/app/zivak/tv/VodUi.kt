@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -53,7 +54,7 @@ import kotlinx.coroutines.delay
 
 private val VodBg = Color(0xFF10141B)
 
-private fun hms(ms: Long): String {
+internal fun hms(ms: Long): String {
     val t = (ms / 1000).coerceAtLeast(0)
     return if (t >= 3600) "%d:%02d:%02d".format(t / 3600, t / 60 % 60, t % 60) else "%d:%02d".format(t / 60, t % 60)
 }
@@ -81,18 +82,27 @@ internal fun VodScreen(m: Model) {
     LaunchedEffect(m.vodCats.size, m.vodTab, m.vodSrcId) { delay(120); try { firstFr.requestFocus() } catch (_: Exception) {} }
     Column(Modifier.fillMaxSize().background(VodBg).padding(horizontal = 24.dp, vertical = 14.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Filmy a seriály", color = Accent, fontSize = 24.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(end = 12.dp))
-            Chip("Filmy", m.vodTab == 0) { m.chooseVodTab(0) }
-            Chip("Seriály", m.vodTab == 1) { m.chooseVodTab(1) }
-            Chip("Hledat…") { m.dialog = Dlg.VodSearch }
-            if (m.vodSources.size > 1) Chip("Zdroj: ${src?.title() ?: ""}") { m.cycleVodSource() }
-            Spacer(Modifier.weight(1f))
+            val topDet = m.vodDetail
+            val topSer = m.vodSeries
+            if (topDet != null || topSer != null) {
+                Chip("‹ Zpět") { m.vodBack() }
+                Text((topDet?.name ?: topSer?.name).orEmpty(), color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f).padding(horizontal = 6.dp))
+                Chip(if (topDet != null) "Oblíbené, ke shlédnutí…" else "Seriál: oblíbené, shlédnuto…") { m.dialog = Dlg.VodItemMenu((topDet ?: topSer)!!) }
+            } else {
+                Text("Filmy a seriály", color = Accent, fontSize = 24.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(end = 12.dp))
+                Chip("Filmy", m.vodTab == 0) { m.chooseVodTab(0) }
+                Chip("Seriály", m.vodTab == 1) { m.chooseVodTab(1) }
+                Chip("Hledat…") { m.dialog = Dlg.VodSearch }
+                if (m.vodSources.size > 1) Chip("Zdroj: ${src?.title() ?: ""}") { m.cycleVodSource() }
+                Spacer(Modifier.weight(1f))
+            }
             Chip("Zavřít") { m.closeVod() }
         }
         Spacer(Modifier.height(10.dp))
         if (m.vodBusy) Text("Načítám ze serveru...", color = Dim, fontSize = 15.sp)
         else if (m.vodErr.isNotEmpty()) Text(m.vodErr, color = Accent, fontSize = 15.sp)
-        else Text("Držet OK na filmu nebo seriálu: oblíbené, ke shlédnutí, shlédnuto", color = Color(0xFF6C7482), fontSize = 13.sp)
+        else if (m.vodDetail == null && m.vodSeries == null) Text("Držet OK na filmu nebo seriálu: oblíbené, ke shlédnutí, shlédnuto", color = Color(0xFF6C7482), fontSize = 13.sp)
         Spacer(Modifier.height(6.dp))
         val ser = m.vodSeries
         val det = m.vodDetail
@@ -150,9 +160,12 @@ private fun Badge(t: String) {
 
 private fun metaLine(i: Xtream.VodInfo, rate: String): String {
     val parts = mutableListOf<String>()
-    if (i.year.isNotBlank()) parts += i.year
+    if (i.year.isNotBlank()) parts += i.year.let { y -> Regex("(\\d{4})-(\\d{2})-(\\d{2})").matchEntire(y)?.destructured?.let { (a, b, c) -> if (c == "01" && b == "01") a else "${c.trimStart('0')}. ${b.trimStart('0')}. $a" } ?: y }
     if (i.genre.isNotBlank()) parts += i.genre
-    if (i.duration.isNotBlank()) parts += i.duration.let { d -> if (d.all { it.isDigit() }) "$d min" else d }
+    if (i.duration.isNotBlank()) parts += i.duration.let { d ->
+        val t = Regex("(\\d+):(\\d{2}):\\d{2}").matchEntire(d)
+        if (t != null) { val h = t.groupValues[1].toInt(); val mi = t.groupValues[2].toInt(); if (h > 0) "$h h $mi min" else "$mi min" }
+        else if (d.all { it.isDigit() }) "$d min" else d }
     if (i.country.isNotBlank()) parts += i.country
     val r = i.rating.ifBlank { rate }
     if (r.isNotBlank()) parts += "hodnocení $r"
@@ -166,30 +179,30 @@ private fun Detail(m: Model, d: Xtream.VodItem) {
     LaunchedEffect(d.id) { delay(150); try { fr.requestFocus() } catch (_: Exception) {} }
     val info = m.vodInfo
     Row(Modifier.fillMaxSize()) {
-        Box(Modifier.width(210.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(10.dp)).background(Color(0xFF222A36)), contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxHeight().aspectRatio(2f / 3f).clip(RoundedCornerShape(10.dp)).background(Color(0xFF222A36)), contentAlignment = Alignment.Center) {
             Text(d.name.take(2).uppercase(), color = Dim, fontSize = 36.sp)
             val pic = d.poster.ifEmpty { info?.cover.orEmpty() }
             if (pic.isNotEmpty()) AsyncImage(model = pic, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
         }
         Column(Modifier.weight(1f).padding(start = 24.dp)) {
-            Text(d.name, color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            if (info != null) metaLine(info, d.rating).takeIf { it.isNotEmpty() }?.let { Text(it, color = Accent, fontSize = 16.sp, modifier = Modifier.padding(top = 6.dp)) }
-            Spacer(Modifier.height(8.dp))
-            when {
-                m.vodInfoBusy || info == null -> Text("Načítám popis ze serveru...", color = Dim, fontSize = 16.sp)
-                else -> {
-                    if (info.director.isNotBlank()) Text("Režie: ${info.director}", color = Color(0xFFC9D1DC), fontSize = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    if (info.cast.isNotBlank()) Text("Hrají: ${info.cast}", color = Color(0xFFC9D1DC), fontSize = 15.sp, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
-                    Text(info.plot.ifBlank { "Server k tomuto filmu neposlal žádný popis." }, color = if (info.plot.isBlank()) Dim else Color(0xFFDDE2EA), fontSize = 17.sp,
-                        maxLines = 9, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp))
+            Column(Modifier.weight(1f).verticalScroll(androidx.compose.foundation.rememberScrollState())) {
+                if (info != null) metaLine(info, d.rating).takeIf { it.isNotEmpty() }?.let { Text(it, color = Accent, fontSize = 13.sp, modifier = Modifier.padding(top = 0.dp)) }
+                Spacer(Modifier.height(8.dp))
+                when {
+                    m.vodInfoBusy || info == null -> Text("Načítám popis ze serveru...", color = Dim, fontSize = 13.sp)
+                    else -> {
+                        if (info.director.isNotBlank()) Text("Režie: ${info.director}", color = Color(0xFFC9D1DC), fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        if (info.cast.isNotBlank()) Text("Hrají: ${info.cast}", color = Color(0xFFC9D1DC), fontSize = 12.sp, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
+                        if (info.tech.isNotBlank()) Text("Soubor: ${info.tech}", color = Dim, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
+                        Text(info.plot.ifBlank { "Server k tomuto filmu neposlal žádný popis." }, color = if (info.plot.isBlank()) Dim else Color(0xFFDDE2EA), fontSize = 14.sp,
+                            modifier = Modifier.padding(top = 6.dp))
+                    }
                 }
             }
-            Spacer(Modifier.weight(1f))
+            Spacer(Modifier.height(8.dp))
             val pos = m.vodWatchedPos(d)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Chip(if (pos > 30_000) "▶ Pokračovat / přehrát" else "▶ Přehrát", fr = fr) { m.playVodDetail(d) }
-                Chip("Oblíbené, ke shlédnutí…") { m.dialog = Dlg.VodItemMenu(d) }
-                Chip("‹ Zpět") { m.vodBack() }
             }
         }
     }
@@ -199,11 +212,6 @@ private fun Detail(m: Model, d: Xtream.VodItem) {
 private fun Episodes(m: Model, ser: Xtream.VodItem) {
     val fr = remember { FocusRequester() }
     LaunchedEffect(m.vodEps.size) { delay(120); try { fr.requestFocus() } catch (_: Exception) {} }
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Chip("‹ Zpět", fr = if (m.vodEps.isEmpty()) fr else null) { m.vodBack() }
-        Text(ser.name, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, false).padding(start = 16.dp))
-        Chip("Seriál: oblíbené, shlédnuto…", modifier = Modifier.padding(start = 16.dp)) { m.dialog = Dlg.VodItemMenu(ser) }
-    }
     Spacer(Modifier.height(8.dp))
     val inf = m.vodInfo
     if (inf != null && !inf.isEmpty()) Column(Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
@@ -278,8 +286,9 @@ private fun VodPlayerOverlay(m: Model) {
                     TouchBtn("Obraz") { m.cycleZoom() }
                     TouchBtn("Zvuk") { m.dialog = Dlg.Audio }
                     TouchBtn("Titulky") { m.dialog = Dlg.Subs }
+                    TouchBtn("Info") { m.dialog = Dlg.FileInfo }
                     Spacer(Modifier.weight(1f))
-                    Text("◀ ▶ ±10 s   ▲ ▼ ±1 min   OK pauza   červená obraz", color = Dim, fontSize = 13.sp, maxLines = 1)
+                    Text("◀ ▶ ±10 s   ▲ ▼ ±1 min   OK pauza   červená obraz   zelená info", color = Dim, fontSize = 13.sp, maxLines = 1)
                     TouchBtn("Zavřít") { m.vodBack() }
                 }
             }

@@ -54,6 +54,9 @@ sealed class Dlg {
     data class PickSearch(val channels: Boolean) : Dlg()
     object Audio : Dlg()
     object Subs : Dlg()
+    object SubStyle : Dlg()
+    data class SubHex(val bg: Boolean) : Dlg()
+    object FileInfo : Dlg()
     object Exit : Dlg()
     object Keys : Dlg()
     object LogView : Dlg()
@@ -84,9 +87,20 @@ val ALPHA_NAMES = listOf("50 %", "70 %", "85 %", "100 %")
 val ALPHA_VAL = listOf(0.5f, 0.7f, 0.85f, 1.0f)
 val SUB_POS_NAMES = listOf("1 (úplně dole)", "2", "3", "4", "5", "6", "7 (nejvýš)")
 val SUB_LINE = listOf(0.97f, 0.93f, 0.89f, 0.85f, 0.81f, 0.77f, 0.72f)
-val SUB_COLOR_NAMES = listOf("Bílá", "Žlutá", "Zelená", "Azurová")
-val SUB_COLOR = listOf(0xFFFFFFFF.toInt(), 0xFFFFE23B.toInt(), 0xFF7CFF7C.toInt(), 0xFF6EE7F5.toInt())
-val SUB_BG_NAMES = listOf("Bez pozadí (jen obrys)", "Poloprůhledné", "Černé")
+val SUB_COLOR_NAMES = listOf("Bílá", "Žlutá", "Zelená", "Azurová", "Purpurová", "Šedá", "Vlastní")
+val SUB_COLOR = listOf(0xFFFFFFFF.toInt(), 0xFFFFE23B.toInt(), 0xFF7CFF7C.toInt(), 0xFF6EE7F5.toInt(), 0xFFE08BFF.toInt(), 0xFFBBBBBB.toInt(), 0xFFFFFFFF.toInt())
+val SUB_BG_NAMES = listOf("Bez pozadí (jen obrys)", "Poloprůhledné", "Černé", "Tmavě šedé", "Vlastní")
+val SUB_BG = listOf(0x00000000, 0x99000000.toInt(), 0xFF000000.toInt(), 0xDD303030.toInt(), 0xCC000000.toInt())
+val SUB_SIZE_NAMES = listOf("70 %", "85 %", "100 %", "120 %", "150 %", "180 %", "220 %")
+val SUB_SIZE = listOf(0.7f, 0.85f, 1f, 1.2f, 1.5f, 1.8f, 2.2f)
+val SUB_DELAY_PRESETS = listOf(-5000, -2000, -1000, -500, 0, 500, 1000, 2000, 5000)
+fun delayText(ms: Int) = (if (ms > 0) "+" else if (ms < 0) "−" else "") + "%.1f s".format(java.util.Locale.US, kotlin.math.abs(ms) / 1000f).replace('.', ',')
+
+/** Obaluje vykreslovac titulku: posouva jeho cas, takze titulky jdou drzet drive nebo pozdeji nez obraz. */
+@androidx.media3.common.util.UnstableApi
+class ShiftedRenderer(private val d: androidx.media3.exoplayer.Renderer, private val shiftUs: () -> Long) : androidx.media3.exoplayer.Renderer by d {
+    override fun render(positionUs: Long, elapsedRealtimeUs: Long) { d.render(positionUs + shiftUs(), elapsedRealtimeUs) }
+}
 val REFRESH_HOURS = listOf(6, 12, 24)
 val PAST_HOURS = listOf(6, 24, 72, 168, 240)
 val FUTURE_DAYS = listOf(1, 3, 5, 7)
@@ -189,6 +203,14 @@ class Model(private val act: MainActivity) {
     var subPos by mutableIntStateOf(prefs.getInt("subpos", 3))
     var subColor by mutableIntStateOf(prefs.getInt("subcol", 0))
     var subBg by mutableIntStateOf(prefs.getInt("subbg", 0))
+    var subSize by mutableIntStateOf(prefs.getInt("subsize", 2))
+    var subCustomColor by mutableIntStateOf(prefs.getInt("subcolc", 0xFFFFFFFF.toInt()))
+    var subCustomBg by mutableIntStateOf(prefs.getInt("subbgc", 0xCC000000.toInt()))
+    var subDelayDef by mutableIntStateOf(prefs.getInt("subdelay", 0))
+    var subDelay by mutableIntStateOf(prefs.getInt("subdelay", 0))
+    @Volatile private var subShiftUs = 0L
+    var autoTracks by mutableStateOf(prefs.getBoolean("autotracks", true))
+    var subFromStyle = false
     var subCues by mutableStateOf<List<Cue>>(emptyList())
     var fontIdx by mutableIntStateOf(prefs.getInt("font", 1))
     var alphaIdx by mutableIntStateOf(prefs.getInt("alpha", 3))
@@ -293,6 +315,11 @@ class Model(private val act: MainActivity) {
                 if (!pass) b.setAudioCapabilities(AudioCapabilities.DEFAULT_AUDIO_CAPABILITIES)
                 return b.build()
             }
+            override fun buildTextRenderers(context: android.content.Context, output: androidx.media3.exoplayer.text.TextOutput, outputLooper: android.os.Looper,
+                                            extensionRendererMode: Int, out: java.util.ArrayList<androidx.media3.exoplayer.Renderer>) {
+                super.buildTextRenderers(context, output, outputLooper, extensionRendererMode, out)
+                if (out.isNotEmpty()) out[out.size - 1] = ShiftedRenderer(out[out.size - 1]) { subShiftUs }
+            }
         }.setMediaCodecSelector(codecSelector).setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
         return ExoPlayer.Builder(act, rf)
             .setLoadControl(load)
@@ -335,7 +362,7 @@ class Model(private val act: MainActivity) {
                     override fun onVideoSizeChanged(vs: androidx.media3.common.VideoSize) {
                         if (vs.width > 0 && vs.height > 0) { vidW = (vs.width * (if (vs.pixelWidthHeightRatio > 0f) vs.pixelWidthHeightRatio else 1f)).toInt(); vidH = vs.height }
                     }
-                    override fun onTracksChanged(tracks: androidx.media3.common.Tracks) { applySavedTracks(tracks); if (vodNow != null) vodAudioReport(tracks) }
+                    override fun onTracksChanged(tracks: androidx.media3.common.Tracks) { applySavedTracks(tracks); if (vodNow != null) { vodAudioReport(tracks); vodAutoTracks(tracks) } }
                     override fun onPlaybackStateChanged(state: Int) {
                         if (state == Player.STATE_READY) {
                             playError = ""; retries = 0
@@ -528,6 +555,7 @@ class Model(private val act: MainActivity) {
     // ---- prehravani ----
     fun play(ch: Ch, showOverlay: Boolean = true) {
         zapJob?.cancel()
+        resetSubDelay()
         current = ch
         prefs.edit().putString("last", ch.id).apply()
         startStream(ch)
@@ -847,6 +875,8 @@ class Model(private val act: MainActivity) {
 
     private fun startVod(n: VodNow, startMs: Long) {
         vodNow = n; vodAudio = ""
+        resetSubDelay(); vodAutoAudio = false; vodAutoText = false; vodAutoLang = ""; vodSize = -1L
+        fetchVodSize(n.url, n.ua.ifBlank { userAgent() })
         playingCh = null; streamStopped = false; playError = ""; retries = 0; retryJob?.cancel()
         paused = false; vodPos = startMs; vodDur = 0
         showVodOverlay()
@@ -1477,8 +1507,180 @@ class Model(private val act: MainActivity) {
     fun toggleListStops() { listStops = !listStops; prefs.edit().putBoolean("lstop", listStops).apply() }
     fun togglePreview() { previewAuto = !previewAuto; prefs.edit().putBoolean("prev", previewAuto).apply() }
     fun cycleSubPos() { subPos = (subPos + 1) % SUB_LINE.size; prefs.edit().putInt("subpos", subPos).apply() }
-    fun cycleSubColor() { subColor = (subColor + 1) % SUB_COLOR.size; prefs.edit().putInt("subcol", subColor).apply() }
-    fun cycleSubBg() { subBg = (subBg + 1) % SUB_BG_NAMES.size; prefs.edit().putInt("subbg", subBg).apply() }
+    fun cycleSubColor() { subColor = (subColor + 1) % SUB_COLOR.size; prefs.edit().putInt("subcol", subColor).apply(); if (subColor == 6) dialog = Dlg.SubHex(false) }
+    fun cycleSubBg() { subBg = (subBg + 1) % SUB_BG_NAMES.size; prefs.edit().putInt("subbg", subBg).apply(); if (subBg == 4) dialog = Dlg.SubHex(true) }
+    fun cycleSubSize() { subSize = (subSize + 1) % SUB_SIZE.size; prefs.edit().putInt("subsize", subSize).apply() }
+    fun subColorInt() = if (subColor == 6) subCustomColor else SUB_COLOR[subColor.coerceIn(0, SUB_COLOR.size - 1)]
+    fun subBgInt() = if (subBg == 4) subCustomBg else SUB_BG[subBg.coerceIn(0, SUB_BG.size - 1)]
+    fun setSubHex(bg: Boolean, text: String) {
+        val t = text.trim().removePrefix("#").filter { it.isLetterOrDigit() }
+        val n = t.toLongOrNull(16)
+        if (n != null && (t.length == 6 || t.length == 8)) {
+            val c = if (t.length == 6) (if (bg) 0xCC000000L or n else 0xFF000000L or n).toInt() else n.toInt()
+            if (bg) { subCustomBg = c; prefs.edit().putInt("subbgc", c).apply() } else { subCustomColor = c; prefs.edit().putInt("subcolc", c).apply() }
+        } else say("Barva se nepoznala. Zadej šest znaků, třeba FFD700")
+        dialog = if (subFromStyle) Dlg.SubStyle else null
+    }
+    fun resetSubDelay() { subDelay = subDelayDef; subShiftUs = -subDelay * 1000L }
+    fun subDelayStep(ms: Int) { subDelay = if (ms == 0) 0 else (subDelay + ms).coerceIn(-30_000, 30_000); subShiftUs = -subDelay * 1000L }
+    fun saveSubDelayDefault() { subDelayDef = subDelay; prefs.edit().putInt("subdelay", subDelay).apply(); say("Posun ${delayText(subDelay)} je výchozí pro další videa") }
+    fun cycleSubDelayDef() {
+        val i = SUB_DELAY_PRESETS.indexOf(subDelayDef)
+        subDelayDef = SUB_DELAY_PRESETS[(i + 1) % SUB_DELAY_PRESETS.size]; prefs.edit().putInt("subdelay", subDelayDef).apply()
+        resetSubDelay()
+    }
+    fun toggleAutoTracks() { autoTracks = !autoTracks; prefs.edit().putBoolean("autotracks", autoTracks).apply() }
+
+    private var lastText: Pair<androidx.media3.common.Tracks.Group, Int>? = null
+    fun subsOn() = player.currentTracks.groups.any { it.type == C.TRACK_TYPE_TEXT && it.isSelected }
+    fun subsToggle() {
+        if (subsOn()) {
+            player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build(); return
+        }
+        val gs = player.currentTracks.groups.filter { it.type == C.TRACK_TYPE_TEXT }
+        val cands = gs.flatMap { g -> (0 until g.length).filter { g.isTrackSupported(it) }.map { g to it } }
+        val pick = lastText?.takeIf { l -> gs.any { it.mediaTrackGroup == l.first.mediaTrackGroup } } ?: cands.firstOrNull { isCz(it.first.getTrackFormat(it.second)) } ?: cands.firstOrNull()
+        if (pick == null) { say("Tohle video nemá žádné titulky"); return }
+        selectTrack(C.TRACK_TYPE_TEXT, pick)
+    }
+    private fun selectTrack(type: Int, p: Pair<androidx.media3.common.Tracks.Group, Int>) {
+        if (type == C.TRACK_TYPE_TEXT) lastText = p
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+            .setTrackTypeDisabled(type, false)
+            .setOverrideForType(TrackSelectionOverride(p.first.mediaTrackGroup, p.second)).build()
+    }
+
+    // ---- automaticky vyber zvuku a titulku u filmu a serialu ----
+    private var vodAutoAudio = false
+    private var vodAutoText = false
+    private var vodAutoLang = ""
+    private fun isCz(f: Format): Boolean {
+        val l = (f.language ?: "").lowercase(Locale.ROOT).substringBefore('-')
+        if (l == "cs" || l == "cz" || l == "ces" || l == "cze") return true
+        val lb = (f.label ?: "").lowercase(Locale.ROOT)
+        return Regex("(^|[^a-z])cz([^a-z]|$)|čes|czech|cesk").containsMatchIn(lb)
+    }
+    private fun isEn(f: Format): Boolean {
+        val l = (f.language ?: "").lowercase(Locale.ROOT).substringBefore('-')
+        if (l == "en" || l == "eng") return true
+        val lb = (f.label ?: "").lowercase(Locale.ROOT)
+        return Regex("english|angl|(^|[^a-z])eng([^a-z]|$)").containsMatchIn(lb)
+    }
+    private fun isForced(f: Format): Boolean {
+        if (f.selectionFlags and C.SELECTION_FLAG_FORCED != 0) return true
+        val lb = (f.label ?: "").lowercase(Locale.ROOT)
+        return lb.contains("forced") || lb.contains("vynucen") || lb.contains("nucen")
+    }
+    private fun vodAutoTracks(tracks: androidx.media3.common.Tracks) {
+        if (!autoTracks) return
+        fun cands(type: Int, onlySupported: Boolean = true) = tracks.groups.filter { it.type == type }
+            .flatMap { g -> (0 until g.length).filter { !onlySupported || g.isTrackSupported(it) }.map { g to it } }
+        val audio = cands(C.TRACK_TYPE_AUDIO)
+        if (!vodAutoAudio && audio.isNotEmpty()) {
+            vodAutoAudio = true
+            val cz = audio.firstOrNull { isCz(it.first.getTrackFormat(it.second)) }
+            val en = audio.firstOrNull { isEn(it.first.getTrackFormat(it.second)) }
+            vodAutoLang = if (cz != null) "cs" else if (en != null) "en" else ""
+            val pick = cz ?: en
+            if (pick != null && !pick.first.isTrackSelected(pick.second)) { selectTrack(C.TRACK_TYPE_AUDIO, pick); Log.i("STOPA", "automaticky zvuk: $vodAutoLang") }
+            else if (pick != null) Log.i("STOPA", "automaticky zvuk: $vodAutoLang (už vybraný)")
+        }
+        val text = cands(C.TRACK_TYPE_TEXT, false)
+        if (vodAutoAudio && !vodAutoText && text.isNotEmpty()) {
+            vodAutoText = true
+            val czAll = text.filter { isCz(it.first.getTrackFormat(it.second)) }
+            val pick = when (vodAutoLang) {
+                "cs" -> czAll.firstOrNull { isForced(it.first.getTrackFormat(it.second)) }
+                "en" -> czAll.firstOrNull { !isForced(it.first.getTrackFormat(it.second)) } ?: czAll.firstOrNull()
+                else -> null }
+            if (pick != null) { selectTrack(C.TRACK_TYPE_TEXT, pick); Log.i("STOPA", "automaticky titulky: české (zvuk $vodAutoLang)") }
+        }
+    }
+
+    // ---- info o souboru ----
+    var vodSize by mutableLongStateOf(-1L)
+    private fun fetchVodSize(url: String, ua: String) {
+        scope.launch(Dispatchers.IO) {
+            try {
+                val c = java.net.URL(url).openConnection() as java.net.HttpURLConnection
+                c.connectTimeout = 8000; c.readTimeout = 8000; c.setRequestProperty("User-Agent", ua)
+                c.requestMethod = "HEAD"
+                var len = c.contentLengthLong
+                if (c.responseCode !in 200..299 || len <= 0) {
+                    c.disconnect()
+                    val g = java.net.URL(url).openConnection() as java.net.HttpURLConnection
+                    g.connectTimeout = 8000; g.readTimeout = 8000; g.setRequestProperty("User-Agent", ua); g.setRequestProperty("Range", "bytes=0-0")
+                    len = g.getHeaderField("Content-Range")?.substringAfter('/')?.toLongOrNull() ?: -1L
+                    g.disconnect()
+                } else c.disconnect()
+                if (vodNow?.url == url) vodSize = len
+            } catch (_: Exception) {}
+        }
+    }
+
+    private fun videoName(m: String?) = when (m) {
+        "video/avc" -> "H.264"; "video/hevc" -> "H.265 (HEVC)"; "video/av01" -> "AV1"; "video/x-vnd.on2.vp9" -> "VP9"; "video/x-vnd.on2.vp8" -> "VP8"
+        "video/mpeg2" -> "MPEG-2"; "video/mp4v-es" -> "MPEG-4"; "video/dolby-vision" -> "Dolby Vision"; "video/wvc1", "video/x-ms-wmv" -> "VC-1"
+        else -> m?.substringAfter('/') ?: "?"
+    }
+    private fun textName(m: String?) = when (m) {
+        "application/x-subrip" -> "SubRip"; "text/x-ssa" -> "ASS/SSA"; "text/vtt" -> "WebVTT"; "application/pgs" -> "PGS (obrázkové)"
+        "application/dvbsubs" -> "DVB (obrázkové)"; "application/vobsub" -> "VobSub (obrázkové)"; "application/ttml+xml" -> "TTML"; "application/x-mp4-vtt" -> "WebVTT"
+        "application/cea-608", "application/cea-708" -> "CEA"; "application/x-quicktime-tx3g" -> "tx3g"; else -> m?.substringAfter('/') ?: "?"
+    }
+    private fun langName(f: Format) = f.language?.takeIf { it != "und" }?.let { Locale(it).getDisplayLanguage(Locale("cs")) }?.takeIf { it.isNotBlank() } ?: "neznámý jazyk"
+    private fun mbps(bps: Int) = "%.1f Mb/s".format(Locale.US, bps / 1_000_000f).replace('.', ',')
+    private fun gb(b: Long) = if (b >= 1_000_000_000L) "%.2f GB".format(Locale.US, b / 1e9).replace('.', ',') else "%.0f MB".format(Locale.US, b / 1e6)
+
+    /** radky "nazev" a "hodnota" pro okno Info o souboru */
+    fun fileInfo(): List<Pair<String, String>> {
+        val n = vodNow ?: return emptyList()
+        val out = mutableListOf<Pair<String, String>>()
+        out += "Název" to n.title
+        val ext = n.url.substringBefore('?').substringAfterLast('/').substringAfterLast('.', "").lowercase(Locale.ROOT).takeIf { it.length in 2..5 }
+        if (ext != null) out += "Kontejner" to ext.uppercase(Locale.ROOT)
+        if (vodSize > 0) out += "Velikost" to gb(vodSize)
+        val dur = player.duration.takeIf { it > 0 } ?: 0L
+        if (dur > 0) out += "Délka" to hms(dur)
+        if (vodSize > 0 && dur > 0) out += "Průměrný datový tok" to mbps((vodSize * 8_000L / dur).toInt())
+        val vf = player.videoFormat
+        if (vf != null) {
+            val ci = vf.colorInfo
+            val hdr = when {
+                vf.sampleMimeType == MimeTypes.VIDEO_DOLBY_VISION -> "Dolby Vision"
+                ci?.colorTransfer == C.COLOR_TRANSFER_ST2084 -> "HDR10 (PQ)"
+                ci?.colorTransfer == C.COLOR_TRANSFER_HLG -> "HLG"
+                ci != null && ci.colorTransfer == C.COLOR_TRANSFER_SDR -> "ne (SDR)"
+                else -> "ne (SDR)" }
+            out += "Video" to videoName(vf.sampleMimeType) + (vf.codecs?.takeIf { it.isNotBlank() }?.let { " ($it)" } ?: "")
+            if (vf.width > 0) out += "Rozlišení" to "${vf.width} × ${vf.height}" + when {
+                vf.height >= 2000 -> " (4K)"; vf.height >= 1000 -> " (Full HD)"; vf.height >= 700 -> " (HD)"; else -> "" }
+            if (vf.frameRate > 0f) out += "Snímková frekvence" to "%.3f".format(Locale.US, vf.frameRate).trimEnd('0').trimEnd('.').replace('.', ',') + " fps"
+            out += "HDR" to hdr
+            val bd = ci?.lumaBitdepth ?: -1
+            if (bd > 0) out += "Barevná hloubka" to "$bd bit"
+            if (vf.bitrate > 0) out += "Datový tok videa" to mbps(vf.bitrate)
+        }
+        val tr = player.currentTracks
+        val ag = tr.groups.filter { it.type == C.TRACK_TYPE_AUDIO }
+        ag.flatMap { g -> (0 until g.length).map { g to it } }.forEachIndexed { i, (g, k) ->
+            val f = g.getTrackFormat(k)
+            val txt = langName(f) + ", " + codecName(f.sampleMimeType) + (if (f.channelCount > 0) ", ${f.channelCount} kan." else "") +
+                (if (f.sampleRate > 0) ", ${f.sampleRate / 1000} kHz" else "") + (if (f.bitrate > 0) ", ${f.bitrate / 1000} kb/s" else "") +
+                (f.label?.takeIf { it.isNotBlank() }?.let { " ($it)" } ?: "") + (if (!g.isTrackSupported(k)) "  [zařízení nepřehraje]" else "") + (if (g.isTrackSelected(k)) "  < přehrává se" else "")
+            out += (if (i == 0) "Zvuk" else "") to txt
+        }
+        if (ag.isEmpty()) out += "Zvuk" to "žádná stopa"
+        val tg = tr.groups.filter { it.type == C.TRACK_TYPE_TEXT }
+        tg.flatMap { g -> (0 until g.length).map { g to it } }.forEachIndexed { i, (g, k) ->
+            val f = g.getTrackFormat(k)
+            val txt = langName(f) + ", " + textName(f.sampleMimeType) + (if (isForced(f)) ", vynucené" else "") +
+                (f.label?.takeIf { it.isNotBlank() }?.let { " ($it)" } ?: "") + (if (g.isTrackSelected(k)) "  < zapnuto" else "")
+            out += (if (i == 0) "Titulky" else "") to txt
+        }
+        if (tg.isEmpty()) out += "Titulky" to "žádné"
+        return out
+    }
     fun cycleFont() { fontIdx = (fontIdx + 1) % FONT_NAMES.size; prefs.edit().putInt("font", fontIdx).apply() }
     fun cycleAlpha() { alphaIdx = (alphaIdx + 1) % ALPHA_NAMES.size; prefs.edit().putInt("alpha", alphaIdx).apply() }
     fun cycleFade() { fadeMin = FADE_MIN[(FADE_MIN.indexOf(fadeMin) + 1) % FADE_MIN.size]; prefs.edit().putInt("fade", fadeMin).apply() }

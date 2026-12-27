@@ -168,9 +168,10 @@ private fun RootInner(m: Model) {
         if (!guide) AndroidView(
             factory = { ctx -> SubtitleView(ctx).apply { isFocusable = false; setApplyEmbeddedStyles(false); setApplyEmbeddedFontSizes(false) } },
             update = { sv ->
-                val bg = when (m.subBg) { 1 -> 0x99000000.toInt(); 2 -> 0xFF000000.toInt(); else -> AColor.TRANSPARENT }
-                val edge = if (m.subBg == 0) CaptionStyleCompat.EDGE_TYPE_OUTLINE else CaptionStyleCompat.EDGE_TYPE_NONE
-                sv.setStyle(CaptionStyleCompat(SUB_COLOR[m.subColor.coerceIn(0, 3)], bg, AColor.TRANSPARENT, edge, AColor.BLACK, null))
+                val bg = m.subBgInt()
+                val edge = if (AColor.alpha(bg) < 0x40) CaptionStyleCompat.EDGE_TYPE_OUTLINE else CaptionStyleCompat.EDGE_TYPE_NONE
+                sv.setStyle(CaptionStyleCompat(m.subColorInt(), bg, AColor.TRANSPARENT, edge, AColor.BLACK, null))
+                sv.setFractionalTextSize(SubtitleView.DEFAULT_TEXT_SIZE_FRACTION * SUB_SIZE[m.subSize.coerceIn(0, SUB_SIZE.size - 1)])
                 val ln = SUB_LINE[m.subPos.coerceIn(0, SUB_LINE.size - 1)]
                 sv.setCues(m.subCues.map { c ->
                     if (c.bitmap != null) c
@@ -478,6 +479,7 @@ private fun SettingsScreen(m: Model) {
         add(Triple("Vyrovnávací paměť", BUFFER_NAMES[m.bufIdx.coerceIn(0, 3)]) { m.cycleBuffer() })
         add(Triple("Automatická snímková frekvence (AFR)", onOff(m.afr)) { m.toggleAfr() })
         add(Triple("Průchod zvuku (soundbar Dolby/DTS)", onOff(m.passthrough)) { m.togglePassthrough() })
+        add(Triple("Filmy: automaticky vybrat zvuk a titulky", onOff(m.autoTracks)) { m.toggleAutoTracks() })
         add(Triple("Při otevření seznamu zastavit video", onOff(m.listStops)) { m.toggleListStops() })
         add(Triple("#Televizní program (EPG)", "", null))
         add(Triple("Stahovat program dopředu", pastName(m.futureDays * 24)) { m.cycleFutureDays() })
@@ -486,8 +488,11 @@ private fun SettingsScreen(m: Model) {
         add(Triple("#Vzhled", "", null))
         add(Triple("Velikost písma", FONT_NAMES[m.fontIdx.coerceIn(0, 3)]) { m.cycleFont() })
         add(Triple("Titulky: výška", SUB_POS_NAMES[m.subPos.coerceIn(0, SUB_POS_NAMES.size - 1)]) { m.cycleSubPos() })
-        add(Triple("Titulky: barva", SUB_COLOR_NAMES[m.subColor.coerceIn(0, 3)]) { m.cycleSubColor() })
-        add(Triple("Titulky: pozadí", SUB_BG_NAMES[m.subBg.coerceIn(0, 2)]) { m.cycleSubBg() })
+        add(Triple("Titulky: barva", SUB_COLOR_NAMES[m.subColor.coerceIn(0, SUB_COLOR_NAMES.size - 1)]) { m.subFromStyle = false; m.cycleSubColor() })
+        add(Triple("Titulky: pozadí", SUB_BG_NAMES[m.subBg.coerceIn(0, SUB_BG_NAMES.size - 1)]) { m.subFromStyle = false; m.cycleSubBg() })
+        add(Triple("Titulky: velikost", SUB_SIZE_NAMES[m.subSize.coerceIn(0, SUB_SIZE.size - 1)]) { m.cycleSubSize() })
+        add(Triple("Titulky: výchozí posun času", delayText(m.subDelayDef)) { m.cycleSubDelayDef() })
+        add(Triple("Titulky: ukázka a doladění", "") { m.subFromStyle = true; m.dialog = Dlg.SubStyle })
         add(Triple("Průhlednost panelu", ALPHA_NAMES[m.alphaIdx.coerceIn(0, 3)]) { m.cycleAlpha() })
         add(Triple("Hodiny a čas pořadu v rohu", if (m.clockAlways) "pořád" else "jen s infem") { m.toggleClock() })
         add(Triple("#Kanály", "", null))
@@ -895,6 +900,9 @@ private fun Dialogs(m: Model, d: Dlg) {
         }
         Dlg.Audio -> TrackDialog(m, "Zvuk", androidx.media3.common.C.TRACK_TYPE_AUDIO)
         Dlg.Subs -> TrackDialog(m, "Titulky", androidx.media3.common.C.TRACK_TYPE_TEXT)
+        Dlg.SubStyle -> SubStyleDialog(m)
+        is Dlg.SubHex -> TextInput("", "Šest znaků RRGGBB, třeba FFD700 (žlutozlatá). Osm znaků AARRGGBB přidá průhlednost.", { m.setSubHex(d.bg, it) }, { m.dialog = if (m.subFromStyle) Dlg.SubStyle else null }, if (d.bg) "Vlastní barva pozadí" else "Vlastní barva titulků")
+        Dlg.FileInfo -> FileInfoDialog(m)
         Dlg.Pick, Dlg.PickGroups, Dlg.PickChannels, is Dlg.PickSearch -> PickDialogs(m, d)
         Dlg.Hidden -> Popup("Skryté kanály", close) {
             val hid = m.allChannels.filter { it.hidden }
@@ -917,6 +925,8 @@ private fun TrackDialog(m: Model, title: String, type: Int) {
         opts.forEachIndexed { i, o -> Btn((if (o.selected) "> " else "   ") + o.label, first = i == 0) { o.pick(); m.dialog = null } }
         if (type == androidx.media3.common.C.TRACK_TYPE_AUDIO && m.vodNow != null)
             Btn("Průchod zvuku (soundbar): ${if (m.passthrough) "zapnuto" else "vypnuto"}  (přepnutí přehrávání krátce přeruší)") { m.togglePassthrough(); m.dialog = null }
+        if (type == androidx.media3.common.C.TRACK_TYPE_TEXT) Btn("Vzhled a časování titulků…") { m.subFromStyle = true; m.dialog = Dlg.SubStyle }
+        if (m.vodNow != null) Btn("Info o souboru…") { m.dialog = Dlg.FileInfo }
         Btn("Zavřít", first = opts.isEmpty()) { m.dialog = null }
     }
 }

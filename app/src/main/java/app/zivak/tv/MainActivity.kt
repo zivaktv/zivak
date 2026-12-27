@@ -37,7 +37,16 @@ class MainActivity : ComponentActivity() {
                 else -> model.dialog = Dlg.Exit
             }
         }
-        setContent { Root(model) }
+        setContent {
+            // na malych displejich (telefon) zmensit cele UI, na televizi zustava beze zmeny
+            val cfg = androidx.compose.ui.platform.LocalConfiguration.current
+            val dens = androidx.compose.ui.platform.LocalDensity.current
+            val short = minOf(cfg.screenWidthDp, cfg.screenHeightDp)
+            val sc = (short / 480f).coerceIn(0.75f, 1f)
+            androidx.compose.runtime.CompositionLocalProvider(
+                androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(dens.density * sc, dens.fontScale)
+            ) { Root(model) }
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -88,7 +97,8 @@ class MainActivity : ComponentActivity() {
                 KeyEvent.KEYCODE_MEDIA_PLAY -> { model.player.play(); model.paused = false; model.showVodOverlay(); return true }
                 KeyEvent.KEYCODE_MEDIA_PAUSE -> { model.player.pause(); model.paused = true; model.showVodOverlay(); return true }
                 KeyEvent.KEYCODE_MEDIA_STOP -> { model.vodBack(); return true }
-                KeyEvent.KEYCODE_INFO -> { model.showVodOverlay(); return true }
+                KeyEvent.KEYCODE_INFO -> { if (model.vodOverlay) model.dialog = Dlg.FileInfo else model.showVodOverlay(); return true }
+                KeyEvent.KEYCODE_PROG_GREEN -> { model.dialog = Dlg.FileInfo; return true }
                 KeyEvent.KEYCODE_PROG_RED -> { model.cycleZoom(); return true }
                 KeyEvent.KEYCODE_MEDIA_AUDIO_TRACK, KeyEvent.KEYCODE_PROG_YELLOW -> { model.dialog = Dlg.Audio; return true }
                 KeyEvent.KEYCODE_CAPTIONS, KeyEvent.KEYCODE_PROG_BLUE -> { model.dialog = Dlg.Subs; return true }

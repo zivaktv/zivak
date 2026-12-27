@@ -1,6 +1,6 @@
 # Živák: podrobný návod
 
-Platí pro verzi 0.3.3. Živák je **prázdný přehrávač živé televize**. Neobsahuje ani nenabízí žádné kanály, playlisty, přístupy ani program. Vše je jen mezi Živákem, tebou a internetem. Co si tam nahraješ, na to budeš koukat. Používej jen zdroje, ke kterým máš právo.
+Platí pro verzi 0.4.0. Živák je **prázdný přehrávač živé televize**. Neobsahuje ani nenabízí žádné kanály, playlisty, přístupy ani program. Vše je jen mezi Živákem, tebou a internetem. Co si tam nahraješ, na to budeš koukat. Používej jen zdroje, ke kterým máš právo.
 
 ## Obsah
 
@@ -58,7 +58,7 @@ Zdroj je buď **playlist s kanály** (M3U nebo Xtream), nebo **televizní progra
 - Otevři je z rychlé nabídky (**Filmy a seriály**), z **Nastavení** nebo tlačítkem **Filmy** v seznamu kanálů. Máš-li víc Xtream zdrojů se zapnutou funkcí, přepínáš mezi nimi v horní liště.
 - OK na filmu otevře **detail**: plakát, název a údaje (rok, žánr, délka, hodnocení, režie, herci, děj), a to jen tak, jak je pošle tvůj server. Co server neposlal, se nezobrazí. Odtud film spustíš tlačítkem **Přehrát** (nebo **Pokračovat**). U seriálu je popis nad seznamem dílů.
 - Vlevo jsou kategorie tak, jak je pošle server. Je tam i **Naposledy** a **Hledat**. Seriály mají seznam dílů po sezónách.
-- Při přehrávání: šipky doleva a doprava ±10 s (podržení ±30 s), nahoru a dolů ±1 minuta, OK pauza, červená mění režim obrazu, žlutá zvuk a modrá titulky. Na telefonu je ovládání dotykem s posuvníkem a tlačítky. Režim obrazu a přiblížení prsty fungují stejně jako u živé televize.
+- Při přehrávání: šipky doleva a doprava ±10 s (podržení ±30 s), nahoru a dolů ±1 minuta, OK pauza, červená mění režim obrazu, zelená ukáže info o souboru, žlutá zvuk a modrá titulky. Na telefonu je ovládání dotykem s posuvníkem a tlačítky. Režim obrazu a přiblížení prsty fungují stejně jako u živé televize.
 - Živák si pamatuje místo, kde jsi skončil, a při dalším spuštění nabídne **Pokračovat od**. Další díl seriálu se spustí sám.
 - **Oblíbené, Ke shlédnutí, Shlédnuto:** u filmu nebo seriálu podrž OK (na telefonu dlouhé klepnutí) a vyber seznam. U dílu seriálu jde označit shlédnuto dlouhým klepnutím. Dokoukaný film nebo díl se označí sám.
 - Plakáty a údaje bere Živák jen ze serveru, který jsi zadal. Z žádných jiných databází se nic nenačítá.
@@ -210,7 +210,15 @@ Další věci v **Nastavení, Přehrávání**:
 
 - **Zvuk (stopa):** žlutá, nebo v rychlé nabídce. Vyber jazyk a formát, pokud jich vysílání nabízí víc.
 - **Titulky:** modrá, nebo v rychlé nabídce. Zapneš či vypneš a vybereš jazyk.
-- **Vzhled titulků** v Nastavení, Vzhled: výška, barva a pozadí (bez pozadí s obrysem, poloprůhledné, černé).
+- **Vzhled a časování titulků:** při přehrávání v nabídce **Titulky** vyber **Vzhled a časování titulků…**, nebo v Nastavení **Titulky: ukázka a doladění**. Okno má živou ukázku a umí:
+  - **barvu:** bílá, žlutá, zelená, azurová, purpurová, šedá nebo vlastní (zadáš šest znaků kódu barvy, třeba `FFD700`),
+  - **pozadí:** bez pozadí (jen obrys), poloprůhledné, černé, tmavě šedé nebo vlastní (šest znaků, nebo osm znaků s průhledností),
+  - **velikost** od 70 do 220 % a **výšku** titulků,
+  - **posun času:** tlačítka −1 s, −0,1, +0,1 a +1 s a nulu. Plus znamená, že se titulky objeví později, mínus dříve. U každého dalšího videa se posun vrátí na výchozí hodnotu, kterou nastavíš tlačítkem **Uložit tento posun jako výchozí**, nebo v Nastavení,
+  - **zapnutí a vypnutí titulků**.
+  Obrázkové titulky (PGS, DVB) se posouvají v čase, ale barvu a velikost nemění.
+- **Automatický výběr zvuku a titulků (filmy a seriály):** má-li film české audio, vybere se. K českému audio se zapnou české vynucené titulky, pokud jsou. Není-li české audio, ale je anglické, vybere se anglické a zapnou se české titulky, pokud jsou. Jinak se nic nemění a tvoje ruční volba má vždy přednost. Jde vypnout v Nastavení (**Filmy: automaticky vybrat zvuk a titulky**).
+- **Info o souboru:** při přehrávání zelená, tlačítko Info u ovladače (po zobrazení lišty), tlačítko **Info** na telefonu, nebo **Info o souboru** v nabídce Zvuk. Ukáže kontejner, velikost, délku, datový tok, video (kodek, rozlišení, snímková frekvence, HDR, barevná hloubka) a všechny stopy zvuku a titulků. Údaje zjišťuje přehrávač z toho, co pošle tvůj server.
 
 ## 10. Usínání
 
@@ -224,7 +232,7 @@ V rychlé nabídce nebo v **Nastavení, Spustit usínání**: za 15, 30, 45, 60 
 
 **Televizní program:** kolik dnů dopředu stahovat, jak dlouho uchovat zpětně (až 10 dní), náhled kanálu v mřížce.
 
-**Vzhled:** velikost písma, titulky (výška, barva, pozadí), průhlednost panelu, hodiny v rohu.
+**Vzhled:** velikost písma, titulky (výška, barva, pozadí, velikost, výchozí posun, ukázka a doladění), průhlednost panelu, hodiny v rohu.
 
 **Kanály:** co zobrazit, skryté kanály, řazení kanálů, zrušení ručního pořadí.
 

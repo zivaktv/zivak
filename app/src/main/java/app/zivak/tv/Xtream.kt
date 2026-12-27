@@ -110,7 +110,7 @@ object Xtream {
     data class VodItem(val src: Long, val series: Boolean, val id: String, val name: String, val poster: String, val ext: String, val cat: String, val rating: String = "")
     /** Popis ze serveru. Nic z jinych databazi; co server neposle, zustane prazdne. */
     data class VodInfo(val plot: String = "", val cast: String = "", val director: String = "", val genre: String = "", val year: String = "",
-                       val rating: String = "", val duration: String = "", val country: String = "", val cover: String = "") {
+                       val rating: String = "", val duration: String = "", val country: String = "", val cover: String = "", val tech: String = "") {
         fun isEmpty() = plot.isBlank() && cast.isBlank() && director.isBlank() && genre.isBlank() && year.isBlank() && rating.isBlank() && duration.isBlank()
     }
     data class SeriesData(val eps: List<VodEp>, val info: VodInfo)
@@ -153,14 +153,24 @@ object Xtream {
         r.obj { k ->
             when (r.peek()) {
                 JsonToken.BEGIN_ARRAY -> { r.beginArray(); var first = ""; while (r.hasNext()) { if (first.isEmpty() && r.peek() == JsonToken.STRING) first = r.nextString() else r.skipValue() }; r.endArray(); m.putIfAbsent(k.lowercase(), first) }
-                JsonToken.BEGIN_OBJECT -> r.skipValue()
+                JsonToken.BEGIN_OBJECT -> if (k == "video" || k == "audio") {
+                    r.obj { kk -> when (r.peek()) { JsonToken.STRING, JsonToken.NUMBER -> m.putIfAbsent("${k}_${kk.lowercase()}", r.nextString().trim()); else -> r.skipValue() } }
+                } else r.skipValue()
                 else -> m.putIfAbsent(k.lowercase(), r.str().trim())
             }
         }
         fun g(vararg k: String) = k.firstNotNullOfOrNull { m[it]?.takeIf { v -> v.isNotBlank() && v != "0" && v != "null" } }.orEmpty()
         val year = g("year").ifEmpty { g("releasedate", "release_date", "releasedate").take(10) }
+        val vc = g("video_codec_name").uppercase().let { when (it) { "H264" -> "H.264"; "HEVC", "H265" -> "H.265"; else -> it } }
+        val w = g("video_width"); val h = g("video_height")
+        val br = g("bitrate").toDoubleOrNull()
+        val ac = g("audio_codec_name").uppercase(); val ch = g("audio_channels")
+        val tech = listOfNotNull(
+            if (w.isNotEmpty() && h.isNotEmpty()) "$w×$h" else null, vc.ifEmpty { null },
+            br?.takeIf { it > 0 }?.let { "%.1f Mb/s".format(java.util.Locale.US, it / 1000.0).replace('.', ',') },
+            if (ac.isNotEmpty()) "zvuk $ac" + (if (ch.isNotEmpty()) " $ch kan." else "") else null).joinToString(" · ")
         return VodInfo(g("plot", "description"), g("cast", "actors"), g("director"), g("genre"), year, g("rating", "rating_imdb"),
-            g("duration", "episode_run_time"), g("country"), urlOf(Source(), g("movie_image", "cover_big", "cover")))
+            g("duration", "episode_run_time"), g("country"), urlOf(Source(), g("movie_image", "cover_big", "cover")), tech)
     }
 
     fun vodInfo(s: Source, id: String): VodInfo =
