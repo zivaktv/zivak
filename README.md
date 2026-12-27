@@ -12,9 +12,9 @@ Jednoduchý přehrávač živé televize pro Android TV, Google TV a telefony s 
 - Filmy a seriály z Xtream: procházení podle kategorií, detail s plakátem a popisem (jen to, co pošle tvůj server), vyhledávání, pokračování od místa přerušení a vlastní seznamy (oblíbené, ke shlédnutí, shlédnuto). Funkce je ve výchozím stavu vypnutá a zapíná se u každého zdroje zvlášť. Nic se nenačítá z žádných jiných databází, jen ze serveru, který si sám zadáš.
 - Všechno se stahuje a zpracovává přímo v aplikaci, žádný server. Program se ukládá do telefonu nebo televize, i velké soubory.
 - Víc zdrojů najednou. Z každého si vybereš skupiny a kanály, které chceš vidět, a skupiny si seřadíš po svém.
-- **Archiv (zpětné přehrávání):** u kanálů, kde ho nabízí tvůj zdroj (Xtream timeshift, M3U s údajem catchup), pustíš odvysílaný pořad od začátku. Živák žádný archiv nemá, jen využije ten, který má tvůj zdroj.
+- **Archiv (zpětné přehrávání):** u kanálů, kde ho nabízí tvůj zdroj (Xtream timeshift, M3U s údajem catchup), pustíš odvysílaný pořad od začátku. Když server na jednu adresu archivu neodpoví, Živák zkusí další běžné tvary adresy. Živák žádný archiv nemá, jen využije ten, který má tvůj zdroj.
 - Program se při obnovení nezkracuje: dny, které už jsou uložené, zůstanou, takže se historie postupně hromadí (7 nebo 10 dní zpět podle nastavení).
-- Přehled programu (mřížka) s dny zpět, informační lišta, oblíbené kanály, poslední kanály, vyhledávání, přejmenování kanálů, ruční posun programu.
+- Přehled programu (mřížka) s dny zpět i dopředu (až 14 dní, podle toho, co nabízí tvůj zdroj programu; dny se přepínají klepnutím, barevnými tlačítky nebo šipkou na kraji dne), informační lišta, oblíbené kanály, poslední kanály, vyhledávání, přejmenování kanálů, ruční posun programu.
 - Přepínání zvukových stop a titulků, vlastní vzhled titulků (barvy, pozadí, velikost), posun času titulků, automatický výběr zvuku a titulků u filmů, info o souboru (rozlišení, kodek, HDR, stopy), časovač usnutí, automatická snímková frekvence.
 - Obraz vždy ve správném poměru stran. Režimy: celý obraz, napůl (vyplní displej telefonu), bez černých pruhů, přiblížit a vlastní přiblížení dvěma prsty.
 - Ovládání dálkovým ovladačem (šipky, OK, číselné klávesy, barevná tlačítka) i dotykem na telefonu.
@@ -41,7 +41,7 @@ Kompletní popis všech funkcí je v [podrobném návodu](NAVOD.md).
 
 - **Televize:** v nastavení povol instalaci z neznámých zdrojů pro aplikaci, kterou APK otevíráš (správce souborů nebo prohlížeč).
 - **Telefon:** při instalaci povol neznámé zdroje pro danou aplikaci. Google chystá ověřování vývojářů i u aplikací mimo Play, takže může být na některých telefonech potřeba pokročilejší postup instalace. Aktuální stav hledej v dokumentaci svého zařízení a Googlu.
-- **Ověření souboru:** u každého vydání je soubor `SHA256SUMS.txt`. Kontrolní součet APK zjistíš na Windows příkazem `certutil -hashfile zivak-0.4.0.apk SHA256` a porovnáš ho. APK je podepsané klíčem s otiskem SHA-256 certifikátu:
+- **Ověření souboru:** u každého vydání je soubor `SHA256SUMS.txt`. Kontrolní součet APK zjistíš na Windows příkazem `certutil -hashfile zivak-0.4.6.apk SHA256` a porovnáš ho. APK je podepsané klíčem s otiskem SHA-256 certifikátu:
   `10:EB:31:E7:85:ED:99:D9:9F:98:DB:17:A3:4B:F2:21:BE:91:51:A9:18:3A:04:D0:C9:C4:01:3E:C0:7C:C1:53`
 
 ## Co Živák nedělá

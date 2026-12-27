@@ -1,6 +1,6 @@
 # Živák: podrobný návod
 
-Platí pro verzi 0.4.0. Živák je **prázdný přehrávač živé televize**. Neobsahuje ani nenabízí žádné kanály, playlisty, přístupy ani program. Vše je jen mezi Živákem, tebou a internetem. Co si tam nahraješ, na to budeš koukat. Používej jen zdroje, ke kterým máš právo.
+Platí pro verzi 0.4.6. Živák je **prázdný přehrávač živé televize**. Neobsahuje ani nenabízí žádné kanály, playlisty, přístupy ani program. Vše je jen mezi Živákem, tebou a internetem. Co si tam nahraješ, na to budeš koukat. Používej jen zdroje, ke kterým máš právo.
 
 ## Obsah
 
@@ -123,7 +123,7 @@ Tlačítka se liší podle ovladače. Co přesně ovladač posílá, uvidíš v 
 
 ### V mřížce programu
 - Šipky se pohybují po kanálech a pořadech.
-- **Žlutá** nebo kanál mínus: den zpět. **Modrá** nebo kanál plus: den dopředu. **Červená**: teď.
+- **Žlutá** nebo kanál mínus: den zpět. **Modrá** nebo kanál plus: den dopředu. **Červená**: teď. Den jde přepnout i klepnutím na něj v horním řádku, nebo šipkou doprava na posledním pořadu dne (doleva na prvním). Řádek dnů se posouvá za vybraným dnem.
 - OK přehraje vybraný kanál. U odvysílaného pořadu s archivem (viz kapitola Archiv) pustí pořad od začátku.
 - Dny zpět se nabízejí podle toho, kolik programu je uloženo (Nastavení, Televizní program, Uchovat zpětně).
 - V rohu se může ukazovat náhled kanálu (jde vypnout v nastavení).
@@ -230,7 +230,7 @@ V rychlé nabídce nebo v **Nastavení, Spustit usínání**: za 15, 30, 45, 60 
 
 **Přehrávání:** obraz na obrazovce, vyrovnávací paměť, AFR, průchod zvuku, zastavení videa v seznamu.
 
-**Televizní program:** kolik dnů dopředu stahovat, jak dlouho uchovat zpětně (až 10 dní), náhled kanálu v mřížce.
+**Televizní program:** kolik dnů dopředu stahovat (1 až 14) a jak dlouho uchovat zpětně (až 14 dní). Po změně se program sám stáhne znovu. Víc dnů, než má tvůj zdroj programu, nezískáš. Server může při příliš častém stahování dočasně odmítnout požadavky (chyba 429), pak chvíli počkej, náhled kanálu v mřížce.
 
 **Vzhled:** velikost písma, titulky (výška, barva, pozadí, velikost, výchozí posun, ukázka a doladění), průhlednost panelu, hodiny v rohu.
 
