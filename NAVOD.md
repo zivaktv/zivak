@@ -1,6 +1,6 @@
 # Živák: podrobný návod
 
-Platí pro verzi 0.4.6. Živák je **prázdný přehrávač živé televize**. Neobsahuje ani nenabízí žádné kanály, playlisty, přístupy ani program. Vše je jen mezi Živákem, tebou a internetem. Co si tam nahraješ, na to budeš koukat. Používej jen zdroje, ke kterým máš právo.
+Platí pro verzi 0.5.1. Živák je **prázdný přehrávač živé televize**. Neobsahuje ani nenabízí žádné kanály, playlisty, přístupy ani program. Vše je jen mezi Živákem, tebou a internetem. Co si tam nahraješ, na to budeš koukat. Používej jen zdroje, ke kterým máš právo.
 
 ## Obsah
 
@@ -313,6 +313,8 @@ Archiv je jen tam, kde ho nabízí tvůj zdroj. Živák žádný nemá a nic nep
 - **Právě běžící pořad od začátku:** podrž OK při sledování a vyber **Pořad od začátku (archiv)**.
 - **Ovládání:** šipky vlevo a vpravo přetáčí o 10 sekund, nahoru a dolů o minutu, OK dělá pauzu, žlutá a modrá otevírá zvuk a titulky. Zpět archiv zavře a vrátí tě na živý kanál.
 - **Jak dlouho zpět:** podle serveru (u Xtream údaj archivu serveru, u M3U catchup-days). Když není uvedeno, počítá se 7 dní.
+- **Posun času archivu:** když se pořad z archivu pustí o hodinu dřív nebo později, než začíná v programu (každý server čte čas jinak), nastav v Nastavení, Televizní program, **Archiv: posun času** (od −2 do +2 hodin po půlhodinách). Zkus nejdřív +1 h, když se pořad pouští dřív, a −1 h, když se pouští později. Výchozí je bez posunu. Živák při načtení zdroje zjišťuje hodiny serveru a počítá čas archivu podle nich, takže u mnoha serverů posun nastavovat nemusíš. Po aktualizaci nastav posun na 0 a zkus pořad z archivu, ruční posun použij jen když pořad pořád nezačíná na začátku.
+- **Program za minulé dny:** u Xtream zdrojů s archivem si Živák po stažení programu v pozadí dotáhne ze serveru i program za minulé dny (obvykle 7), ale jen pro kanály s archivem a nejvýš jednou za 12 hodin. Při prvním stažení to může chvíli trvat. Pak se v mřížce dá jít až týden zpět a pořady pouštět z archivu.
 - **Když se pořad nepustí:** server ho možná nemá, i když ho ukazuje v programu. Ukáže se hláška a Zpět tě vrátí na živý kanál.
 - **Čas pořadu:** u Xtream se posílá v časovém pásmu serveru. Když pořad hraje o hodinu jinak, napiš mi, u kterého zdroje.
 - V Záznamu událostí je řádek ARCHIV (kanál a pořad). Adresa ani heslo v něm nejsou.
