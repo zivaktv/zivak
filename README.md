@@ -41,7 +41,7 @@ Kompletní popis všech funkcí je v [podrobném návodu](NAVOD.md).
 
 - **Televize:** v nastavení povol instalaci z neznámých zdrojů pro aplikaci, kterou APK otevíráš (správce souborů nebo prohlížeč).
 - **Telefon:** při instalaci povol neznámé zdroje pro danou aplikaci. Google chystá ověřování vývojářů i u aplikací mimo Play, takže může být na některých telefonech potřeba pokročilejší postup instalace. Aktuální stav hledej v dokumentaci svého zařízení a Googlu.
-- **Ověření souboru:** u každého vydání je soubor `SHA256SUMS.txt`. Kontrolní součet APK zjistíš na Windows příkazem `certutil -hashfile zivak-0.5.1.apk SHA256` a porovnáš ho. APK je podepsané klíčem s otiskem SHA-256 certifikátu:
+- **Ověření souboru:** u každého vydání je soubor `SHA256SUMS.txt`. Kontrolní součet APK zjistíš na Windows příkazem `certutil -hashfile zivak-0.5.2.apk SHA256` a porovnáš ho. APK je podepsané klíčem s otiskem SHA-256 certifikátu:
   `10:EB:31:E7:85:ED:99:D9:9F:98:DB:17:A3:4B:F2:21:BE:91:51:A9:18:3A:04:D0:C9:C4:01:3E:C0:7C:C1:53`
 
 ## Co Živák nedělá
