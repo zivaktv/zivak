@@ -43,6 +43,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -212,8 +213,8 @@ private fun RootInner(m: Model) {
         }
 
         LaunchedEffect(m.showDetail) { while (m.showDetail) { m.refreshStreamInfo(); delay(1500) } }
-        if (m.mode == Mode.PLAY && (m.overlay || m.clockAlways)) ClockBox(m, Modifier.align(Alignment.TopStart))
-        if (m.mode == Mode.PLAY && m.overlay) InfoOverlay(m)
+        if (m.mode == Mode.PLAY && (m.overlay || m.clockAlways)) TvSmaller { ClockBox(m, Modifier.align(Alignment.TopStart)) }
+        if (m.mode == Mode.PLAY && m.overlay) TvSmaller { InfoOverlay(m) }
         if (m.mode == Mode.PLAY && m.playError.isNotEmpty()) Banner(m.playError, Modifier.align(Alignment.Center))
         if (m.channels.isEmpty() && m.status.isNotEmpty() && m.busy.isEmpty() && m.dialog == null && m.mode == Mode.PLAY) Banner(m.status, Modifier.align(Alignment.Center))
         if (m.digits.isNotEmpty()) Text(m.digits, color = Accent, fontSize = 54.sp, fontWeight = FontWeight.Bold,
@@ -241,6 +242,14 @@ private fun RootInner(m: Model) {
         if (m.sleepDone) Text("Dobrou noc. Stiskni libovolné tlačítko.", color = Color(0xFF3A4150), fontSize = 16.sp,
             modifier = Modifier.align(Alignment.BottomCenter).padding(48.dp))
     }
+}
+
+/** na televizi (bez dotykove obrazovky) jsou info lista a hodiny zbytecne velke: zmensi se na asi 70 % */
+@Composable
+private fun TvSmaller(content: @Composable () -> Unit) {
+    val touch = LocalContext.current.packageManager.hasSystemFeature("android.hardware.touchscreen")
+    if (touch) content()
+    else { val d = LocalDensity.current; CompositionLocalProvider(LocalDensity provides Density(d.density * 0.7f, d.fontScale)) { content() } }
 }
 
 @Composable
@@ -329,6 +338,10 @@ private fun ChannelList(m: Model) {
     val fr = remember { FocusRequester() }
     val sfr = remember { FocusRequester() }
     var searchFocused by remember { mutableStateOf(false) }
+    var btnRow by remember { mutableStateOf(false) }
+    val tvOnly = !LocalContext.current.packageManager.hasSystemFeature("android.hardware.touchscreen")
+    var editing by remember { mutableStateOf(!tvOnly) }
+    LaunchedEffect(editing) { if (editing && tvOnly) { delay(60); try { sfr.requestFocus() } catch (_: Exception) {} } }
     val state = rememberLazyListState()
     var firstRun by remember { mutableStateOf(true) }
 
@@ -350,11 +363,11 @@ private fun ChannelList(m: Model) {
         if (e.type != KeyEventType.KeyDown) false
         else when (e.key) {
             Key.ProgramRed, Key.Guide -> { m.openGuide(); true }
-            Key.ProgramGreen, Key.Info -> { try { sfr.requestFocus() } catch (_: Exception) {}; true }
+            Key.ProgramGreen, Key.Info -> { if (tvOnly) editing = true else { try { sfr.requestFocus() } catch (_: Exception) {} }; true }
             Key.ProgramYellow -> { m.cycleGroup(); true }
             Key.ProgramBlue, Key.Settings -> { m.openSettings(); true }
-            Key.DirectionLeft -> if (searchFocused) false else { m.groupIdx = (m.groupIdx - 1 + groupNames.size) % groupNames.size; true }
-            Key.DirectionRight -> if (searchFocused) false else { m.cycleGroup(); true }
+            Key.DirectionLeft -> if (searchFocused || btnRow) false else { m.groupIdx = (m.groupIdx - 1 + groupNames.size) % groupNames.size; true }
+            Key.DirectionRight -> if (searchFocused || btnRow) false else { m.cycleGroup(); true }
             else -> false
         }
     }
@@ -376,13 +389,19 @@ private fun ChannelList(m: Model) {
                 }
                 .clickable { m.cycleGroup() }.padding(10.dp))
         Spacer(Modifier.height(6.dp))
-        Row(Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth().onFocusChanged { btnRow = it.hasFocus }) {
             Box(Modifier.weight(1f).padding(end = 4.dp)) { SideBtn("Program") { m.openGuide() } }
             if (m.vodSources.isNotEmpty()) Box(Modifier.weight(1f).padding(horizontal = 2.dp)) { SideBtn("Filmy") { m.openVod() } }
             Box(Modifier.weight(1f).padding(start = 4.dp)) { SideBtn("Nastavení") { m.openSettings() } }
         }
         var sf by remember { mutableStateOf(false) }
-        BasicTextField(
+        if (tvOnly && !editing) {
+            // na televizi se do pole nechodi sipkami (otevrela by se klavesnice): otevre se az na OK nebo zelenou
+            Text(m.search.ifEmpty { "Hledat kanál..." }, color = if (m.search.isEmpty()) Dim else Color.White, fontSize = 16.sp, maxLines = 1,
+                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp).clip(RoundedCornerShape(8.dp))
+                    .background(if (sf) Color(0x553A4658) else Color(0x22FFFFFF))
+                    .onFocusChanged { sf = it.isFocused }.clickable { editing = true }.padding(10.dp))
+        } else BasicTextField(
             value = m.search, onValueChange = { m.search = it }, singleLine = true,
             textStyle = androidx.compose.ui.text.TextStyle(color = Color.White, fontSize = 16.sp),
             cursorBrush = SolidColor(Accent),
@@ -390,7 +409,7 @@ private fun ChannelList(m: Model) {
             modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp).clip(RoundedCornerShape(8.dp))
                 .background(if (sf) Color(0x553A4658) else Color(0x22FFFFFF))
                 .focusRequester(sfr)
-                .onFocusChanged { sf = it.isFocused; searchFocused = it.isFocused }.padding(10.dp),
+                .onFocusChanged { sf = it.isFocused; searchFocused = it.isFocused; if (tvOnly && !it.isFocused) editing = false }.padding(10.dp),
         )
         if (shown.isEmpty()) {
             Text(if (m.groupIdx == 1) "Zatím žádné oblíbené. Drž OK na kanálu a vyber Oblíbený." else if (m.groupIdx == 2) "Zatím nic nesledováno. Kanál se zapíše, když na něm chvíli zůstaneš." else "Žádné kanály",
@@ -484,6 +503,7 @@ private fun SettingsScreen(m: Model) {
         add(Triple("#Televizní program (EPG)", "", null))
         add(Triple("Stahovat program dopředu", pastName(m.futureDays * 24)) { m.cycleFutureDays() })
         add(Triple("Uchovat program zpětně", pastName(m.pastHours)) { m.cyclePastHours() })
+        add(Triple("Archiv: posun času (když se pořad pouští jindy než v programu)", archOffName(m.archOffMin)) { m.cycleArchOff() })
         add(Triple("Náhled kanálu v mřížce programu", onOff(m.previewAuto)) { m.togglePreview() })
         add(Triple("#Vzhled", "", null))
         add(Triple("Velikost písma", FONT_NAMES[m.fontIdx.coerceIn(0, 3)]) { m.cycleFont() })
@@ -549,6 +569,7 @@ private fun GuideScreen(m: Model) {
     val touch = LocalContext.current.packageManager.hasSystemFeature("android.hardware.touchscreen")
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
+    val fm = androidx.compose.ui.platform.LocalFocusManager.current
     var viewW by remember { mutableIntStateOf(0) }
     val t0 = m.guideT0
     val t1 = t0 + 24 * 3600
@@ -605,6 +626,12 @@ private fun GuideScreen(m: Model) {
             Key.ProgramYellow, Key.ChannelDown, Key.MediaPrevious -> { m.guideShift(-1); true }
             Key.ProgramBlue, Key.ChannelUp, Key.MediaNext -> { m.guideShift(+1); true }
             Key.ProgramRed, Key.Guide -> { m.guideNow(); true }
+            Key.DirectionRight, Key.DirectionLeft -> {
+                val right = e.key == Key.DirectionRight
+                if (m.guideLoading || m.guideBusy) true
+                else if (fm.moveFocus(if (right) FocusDirection.Right else FocusDirection.Left)) true
+                else { m.guideEdge(if (right) 1 else -1); true }
+            }
             Key.DirectionUp, Key.DirectionDown -> {
                 val ni = m.guideVertical(if (e.key == Key.DirectionUp) -1 else 1, list)
                 if (ni != null) {
@@ -622,15 +649,23 @@ private fun GuideScreen(m: Model) {
         // horni panel: info o vybranem poradu (vpravo je nahled kanalu)
         Box(Modifier.fillMaxWidth().height(216.dp).padding(end = 432.dp)) {
             Column {
-                Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
-                    for (d in m.guideMinDay()..m.guideMaxDay()) {
+                val chipScroll = rememberScrollState()
+                val dMin = m.guideMinDay(); val dMax = m.guideMaxDay()
+                // vybrany den musi byt videt: radek dnu se posune tak, aby vybrany cip nebyl za okrajem
+                LaunchedEffect(m.guideDay, dMin, dMax) {
+                    delay(60)
+                    val n = (dMax - dMin).coerceAtLeast(1)
+                    chipScroll.animateScrollTo((chipScroll.maxValue * (m.guideDay - dMin).toFloat() / n).toInt())
+                }
+                Row(Modifier.horizontalScroll(chipScroll), verticalAlignment = Alignment.CenterVertically) {
+                    for (d in dMin..dMax) {
                         val dt = Date(m.dayStart(d) * 1000)
                         val wd = fmtChip.format(dt).replaceFirstChar { it.uppercase() }
                         val lbl = if (d == 0) "Dnes  $wd" else if (d < 0) "$wd (zpět)" else wd
                         val weekend = java.util.Calendar.getInstance().apply { time = dt }.get(java.util.Calendar.DAY_OF_WEEK).let { it == java.util.Calendar.SATURDAY || it == java.util.Calendar.SUNDAY }
                         val on = d == m.guideDay
                         Text(lbl, color = if (on) Color.Black else if (weekend) Color(0xFFE8A24B) else Color(0xFFC9D1DC), fontSize = 14.sp, maxLines = 1, fontWeight = if (on) FontWeight.Bold else FontWeight.Normal,
-                            modifier = Modifier.padding(end = 5.dp).clip(RoundedCornerShape(6.dp)).background(if (on) Accent else Color(0x331F2733)).padding(horizontal = 7.dp, vertical = 3.dp))
+                            modifier = Modifier.padding(end = 5.dp).clip(RoundedCornerShape(6.dp)).background(if (on) Accent else Color(0x331F2733)).clickable { m.guideShift(d - m.guideDay) }.padding(horizontal = 9.dp, vertical = 6.dp))
                     }
                 }
                 Text("žlutá = den zpět   modrá = den dopředu   červená = teď", color = Color(0xFF6C7482), fontSize = 12.sp, maxLines = 1, modifier = Modifier.padding(top = 3.dp, bottom = 3.dp))
@@ -824,6 +859,7 @@ private fun Dialogs(m: Model, d: Dlg) {
                 Btn("Zvuk (stopa)", first = true) { m.dialog = Dlg.Audio }
                 Btn("Titulky") { m.dialog = Dlg.Subs }
                 Btn("Obraz: ${ZOOM_NAMES[m.zoom.coerceIn(0, 4)]}") { m.cycleZoom() }
+                Btn("Informace o souboru") { m.dialog = Dlg.FileInfo }
                 Btn("Průchod zvuku (soundbar): ${if (m.passthrough) "zapnuto" else "vypnuto"}") { m.togglePassthrough(); close() }
                 Btn("Ukončit přehrávání") { close(); m.vodBack() }
                 Btn("Zavřít") { close() }

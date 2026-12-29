@@ -288,7 +288,7 @@ private fun VodPlayerOverlay(m: Model) {
                     TouchBtn("Titulky") { m.dialog = Dlg.Subs }
                     TouchBtn("Info") { m.dialog = Dlg.FileInfo }
                     Spacer(Modifier.weight(1f))
-                    Text("◀ ▶ ±10 s   ▲ ▼ ±1 min   OK pauza   červená obraz   zelená info", color = Dim, fontSize = 13.sp, maxLines = 1)
+                    Text("◀ ▶ ±10 s   ▲ ▼ ±1 min   OK pauza   držet OK = zvuk, titulky, obraz, info", color = Dim, fontSize = 13.sp, maxLines = 1)
                     TouchBtn("Zavřít") { m.vodBack() }
                 }
             }

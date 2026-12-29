@@ -93,7 +93,8 @@ class MainActivity : ComponentActivity() {
                 KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> { model.vodSeek(if (big) 30_000 else 10_000); return true }
                 KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_MEDIA_PREVIOUS -> { model.vodSeek(-60_000); return true }
                 KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_MEDIA_NEXT -> { model.vodSeek(60_000); return true }
-                KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> { if (event.repeatCount == 0) model.vodTogglePause(); return true }
+                KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> { if (event.repeatCount == 0) model.okDown { model.dialog = Dlg.Quick }; event.startTracking(); return true }
+                KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> { if (event.repeatCount == 0) model.vodTogglePause(); return true }
                 KeyEvent.KEYCODE_MEDIA_PLAY -> { model.player.play(); model.paused = false; model.showVodOverlay(); return true }
                 KeyEvent.KEYCODE_MEDIA_PAUSE -> { model.player.pause(); model.paused = true; model.showVodOverlay(); return true }
                 KeyEvent.KEYCODE_MEDIA_STOP -> { model.vodBack(); return true }
@@ -143,6 +144,11 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
+        if (model.mode == Mode.VOD && model.vodNow != null && model.dialog == null &&
+            (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER)) {
+            if (model.okUp() == 1) model.vodTogglePause()
+            return true
+        }
         if (model.mode == Mode.PLAY && model.dialog == null &&
             (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER)) {
             val r = model.okUp()

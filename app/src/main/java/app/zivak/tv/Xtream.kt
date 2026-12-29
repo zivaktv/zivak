@@ -56,11 +56,11 @@ object Xtream {
 
     /** text o uctu + casove pasmo serveru (kvuli archivu) */
     fun loginFull(i: InputStream): Pair<String, String> = json(i) { r ->
-        var tz = ""
+        var tz = ""; var timeNow = ""; var tsNow = ""
         var auth = ""; var status = ""; var exp = ""; var max = ""; var seen = false
         r.obj { k ->
             if (k == "server_info" && r.peek() == JsonToken.BEGIN_OBJECT) {
-                r.obj { f -> if (f == "timezone") tz = r.str() else r.skipValue() }
+                r.obj { f -> when (f) { "timezone" -> tz = r.str(); "time_now" -> timeNow = r.str(); "timestamp_now" -> tsNow = r.str(); else -> r.skipValue() } }
             } else if (k == "user_info" && r.peek() == JsonToken.BEGIN_OBJECT) {
                 seen = true
                 r.obj { f -> when (f) { "auth" -> auth = r.str(); "status" -> status = r.str(); "exp_date" -> exp = r.str(); "max_connections" -> max = r.str(); else -> r.skipValue() } }
@@ -72,7 +72,15 @@ object Xtream {
         val parts = mutableListOf<String>()
         exp.toLongOrNull()?.takeIf { it > 0 }?.let { parts += "platí do " + SimpleDateFormat("d. M. yyyy", Locale("cs")).format(Date(it * 1000)) }
         max.toIntOrNull()?.takeIf { it > 0 }?.let { parts += "obrazovek najednou: $it" }
-        parts.joinToString(", ") to tz
+        // skutecne hodiny serveru: rozdil mezi jeho mistnim casem (time_now) a unixovym casem (timestamp_now); presnejsi nez nazev pasma, ktery byva spatne
+        val real = try {
+            val ts = tsNow.toLong()
+            val local = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }.parse(timeNow)!!.time / 1000
+            val off = Math.round((local - ts) / 900.0) * 900L
+            if (kotlin.math.abs(off) <= 14 * 3600L) "GMT" + (if (off < 0) "-" else "+") + "%02d:%02d".format(kotlin.math.abs(off) / 3600, kotlin.math.abs(off) % 3600 / 60) else ""
+        } catch (_: Exception) { "" }
+        Log.i("ZDROJ", "server: pásmo „$tz“, hodiny serveru ${real.ifEmpty { "neznámé" }}")
+        parts.joinToString(", ") to real.ifEmpty { tz }
     }
 
     fun categories(i: InputStream): Map<String, String> = json(i) { r ->
@@ -172,6 +180,35 @@ object Xtream {
         return VodInfo(g("plot", "description"), g("cast", "actors"), g("director"), g("genre"), year, g("rating", "rating_imdb"),
             g("duration", "episode_run_time"), g("country"), urlOf(Source(), g("movie_image", "cover_big", "cover")), tech)
     }
+
+    /** program odvysilany v poslednich dnech (jen kanaly s archivem): server ho vraci i za minulost, na rozdil od xmltv */
+    fun pastEpg(s: Source, streamId: String): List<Prog> =
+        Net.open(api(s, "get_simple_data_table&stream_id=${enc(streamId)}")) { i -> json(i) { r ->
+            val out = ArrayList<Prog>()
+            fun dec(t: String): String = try {
+                val b = android.util.Base64.decode(t, android.util.Base64.DEFAULT)
+                val d = String(b, Charsets.UTF_8)
+                if (d.isNotEmpty() && d.none { it == '\uFFFD' }) d else t
+            } catch (_: Exception) { t }
+            if (r.peek() != JsonToken.BEGIN_OBJECT) return@json out
+            r.obj { k ->
+                if (k == "epg_listings" && r.peek() == JsonToken.BEGIN_ARRAY) {
+                    r.beginArray()
+                    while (r.hasNext()) {
+                        var t = ""; var d = ""; var a = 0L; var b = 0L
+                        r.obj { f -> when (f) {
+                            "title" -> t = r.str(); "description" -> d = r.str()
+                            "start_timestamp" -> a = r.str().toLongOrNull() ?: 0L
+                            "stop_timestamp" -> b = r.str().toLongOrNull() ?: 0L
+                            else -> r.skipValue()
+                        } }
+                        if (a > 0 && b > a) out += Prog(dec(t).ifBlank { "Bez názvu" }.take(200), a, b, dec(d).take(600))
+                    }
+                    r.endArray()
+                } else r.skipValue()
+            }
+            out
+        } }
 
     fun vodInfo(s: Source, id: String): VodInfo =
         Net.open(api(s, "get_vod_info&vod_id=${enc(id)}")) { i -> json(i) { r ->

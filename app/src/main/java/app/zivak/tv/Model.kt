@@ -102,11 +102,13 @@ class ShiftedRenderer(private val d: androidx.media3.exoplayer.Renderer, private
     override fun render(positionUs: Long, elapsedRealtimeUs: Long) { d.render(positionUs + shiftUs(), elapsedRealtimeUs) }
 }
 val REFRESH_HOURS = listOf(6, 12, 24)
-val PAST_HOURS = listOf(6, 24, 72, 168, 240)
-val FUTURE_DAYS = listOf(1, 3, 5, 7)
+val PAST_HOURS = listOf(6, 24, 72, 168, 240, 336)
+val FUTURE_DAYS = listOf(1, 3, 5, 7, 10, 14)
 val ZOOM_NAMES = listOf("celý obraz", "napůl (vyplní displej)", "bez černých pruhů", "přiblížit (ořízne kraje)", "vlastní (prsty)")
 val UA_NAMES = listOf("Živák (výchozí)", "Jako VLC", "Vlastní")
 val FADE_MIN = listOf(5, 10, 15, 20)
+val ARCH_OFFS = listOf(0, 30, 60, 90, 120, -120, -90, -60, -30)
+fun archOffName(min: Int) = if (min == 0) "bez posunu" else (if (min > 0) "+" else "−") + (kotlin.math.abs(min) / 60).toString() + (if (min % 60 != 0) ",5" else "") + " h"
 fun pastName(h: Int) = if (h < 24) "$h hodin" else "${h / 24} ${if (h / 24 == 1) "den" else if (h / 24 < 5) "dny" else "dní"}"
 
 class Model(private val act: MainActivity) {
@@ -194,6 +196,7 @@ class Model(private val act: MainActivity) {
     var refreshOnStart by mutableStateOf(prefs.getBoolean("rstart", false))
     var refreshHours by mutableIntStateOf(prefs.getInt("rhours", 12))
     var pastHours by mutableIntStateOf(prefs.getInt("past", 6))
+    var archOffMin by mutableIntStateOf(prefs.getInt("archoff", 0).also { Archive.offsetSec = it * 60L })
     var futureDays by mutableIntStateOf(prefs.getInt("future", 3))
     var alphabetical by mutableStateOf(prefs.getBoolean("abc", false))
     var uaMode by mutableIntStateOf(prefs.getInt("uamode", 0))
@@ -341,6 +344,15 @@ class Model(private val act: MainActivity) {
                     override fun onCues(cueGroup: CueGroup) { subCues = cueGroup.cues }
                     override fun onPlayerError(error: PlaybackException) {
                         Log.i("PREHRAVAC", error.errorCodeName + " " + (error.cause?.message ?: error.message ?: ""))
+                        // archiv: server tvar adresy odmitl, zkusit dalsi zname tvary
+                        val vn = vodNow
+                        if (archiveCh != null && vn != null && vn.key.startsWith("arch|") && archIdx + 1 < archAlt.size) {
+                            archIdx++
+                            Log.i("ARCHIV", "${error.errorCodeName}, zkouším adresu ${archIdx + 1}/${archAlt.size}: ${Archive.mask(archAlt[archIdx])}")
+                            val nn = vn.copy(url = archAlt[archIdx])
+                            scope.launch { if (player === p) startVod(nn, 0) }
+                            return
+                        }
                         // adresa bez pripony muze byt HLS: zkusit to jeste jednou jako HLS
                         val c0 = playingCh
                         if (c0 != null && !forceHls && error.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED) {
@@ -463,12 +475,12 @@ class Model(private val act: MainActivity) {
     // ---- zdroje: pridani, uprava, obnova ----
     private var refreshJob: Job? = null
 
-    fun refresh(force: Boolean, only: Long? = null) {
+    fun refresh(force: Boolean, only: Long? = null, epgOnly: Boolean = false) {
         val before = refreshJob
         refreshJob = scope.launch {
             before?.join()
             try {
-                val did = repo.refresh(only, force, refreshHours, pastHours, futureDays) { msg -> busy = msg; if (msg.isEmpty()) { sources = repo.sources(); load(initial = false) } }
+                val did = repo.refresh(only, force, refreshHours, pastHours, futureDays, epgOnly) { msg -> busy = msg; if (msg.isEmpty()) { sources = repo.sources(); load(initial = false) } }
                 if (did) { sources = repo.sources(); load(initial = false) }
             } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e; say(Net.explain(e)) }
             busy = ""
@@ -924,16 +936,20 @@ class Model(private val act: MainActivity) {
 
     // ---- archiv (zpetne prehravani) ----
     var archiveCh: Ch? = null
+    private var archAlt: List<String> = emptyList()
+    private var archIdx = 0
 
     fun canArchive(c: Ch, p: Prog?) = p != null && Archive.can(c.arch, p, System.currentTimeMillis() / 1000)
 
     /** pusti porad z archivu; po skonceni nebo Zpet se vrati na zivy kanal */
     fun playArchive(c: Ch, p: Prog) {
         val now = System.currentTimeMillis() / 1000
-        val u = if (Archive.can(c.arch, p, now)) Archive.url(c, p, now) else null
+        val vs = if (Archive.can(c.arch, p, now)) Archive.variants(c, p, now) else emptyList()
+        val u = vs.firstOrNull()
         if (u == null) { say("Tenhle pořad není v archivu"); return }
+        archAlt = vs; archIdx = 0
         val fmt = java.text.SimpleDateFormat("d. M. HH:mm", Locale("cs"))
-        Log.i("ARCHIV", "${c.name}: ${p.title} (${fmt.format(java.util.Date(p.start * 1000))}), typ ${c.arch.substringBefore('\u001F')}")
+        Log.i("ARCHIV", "${c.name}: ${p.title} (${fmt.format(java.util.Date(p.start * 1000))}), typ ${c.arch.substringBefore('\u001F')}, posun ${archOffMin} min, server ${c.arch.split('\u001F').getOrNull(3).orEmpty().ifBlank { "?" }}, adresa 1/${vs.size}: ${Archive.mask(u)}")
         previewJob?.cancel(); previewId = null
         dialog = null
         if (vodNow != null) { vodTick?.cancel(); player.stop(); player.clearMediaItems(); vodNow = null }
@@ -1221,8 +1237,9 @@ class Model(private val act: MainActivity) {
     }
 
     /** nejstarsi den (zaporne cislo = dny zpet), na ktery je program ulozeny; nejvic podle volby "Uchovat program zpetne" */
+    private var archDaysCache = 0
     fun guideMinDay(): Int {
-        val maxBack = pastHours / 24
+        val maxBack = maxOf(pastHours, archDaysCache * 24) / 24
         if (maxBack <= 0 || guideSince <= 0L) return 0
         var d = 0
         while (d > -maxBack && guideSince < dayStart(d)) d--
@@ -1231,9 +1248,9 @@ class Model(private val act: MainActivity) {
 
     /** posledni den (0 = dnes), na ktery je program stazeny; bez udaje 6 */
     fun guideMaxDay(): Int {
-        if (guideUntil <= 0L) return 6
+        if (guideUntil <= 0L) return 14
         var d = 0
-        while (d < 6 && dayStart(d + 1) < guideUntil) d++
+        while (d < 14 && dayStart(d + 1) < guideUntil) d++
         return d
     }
 
@@ -1260,7 +1277,7 @@ class Model(private val act: MainActivity) {
         guideGoto = null
         scope.launch {
             guideLoading = true
-            try { guide = repo.guide(guideT0, 24); guideUntil = repo.guideUntil; guideSince = repo.guideSince; logGuideRange() } catch (e: Exception) { message = "Program nejde načíst: ${e.message}" }
+            try { guide = repo.guide(guideT0, 24); archDaysCache = repo.archDays(); guideUntil = repo.guideUntil; guideSince = repo.guideSince; logGuideRange() } catch (e: Exception) { message = "Program nejde načíst: ${e.message}" }
             guideLoading = false
         }
     }
@@ -1287,6 +1304,18 @@ class Model(private val act: MainActivity) {
             guideDay = n
             loadGuide()
         }
+    }
+
+    /** sipka vpravo na konci dne / vlevo na zacatku dne: prejde na dalsi / predchozi den (kurzor na stejnem kanalu) */
+    fun guideEdge(dir: Int): Boolean {
+        val n = (guideDay + dir).coerceIn(guideMinDay(), guideMaxDay())
+        if (n == guideDay) return false
+        guideBusy = true
+        val chId = guideSel?.first?.id ?: guideRestore?.first ?: current?.id
+        guideRestore = if (chId != null) chId to (if (dir > 0) dayStart(n) + 60L else dayStart(n + 1) - 60L) else null
+        guideDay = n
+        loadGuide()
+        return true
     }
 
     // navigace nahoru/dolu v mrizce: drzime "casovou kotvu", aby kurzor skocil na porad, ktery bezi ve stejny cas
@@ -1690,8 +1719,12 @@ class Model(private val act: MainActivity) {
         if (c.id == current?.id) startStream(c)
     }
     fun cycleRefreshHours() { refreshHours = next(REFRESH_HOURS, refreshHours); prefs.edit().putInt("rhours", refreshHours).apply() }
-    fun cyclePastHours() { pastHours = next(PAST_HOURS, pastHours); prefs.edit().putInt("past", pastHours).apply() }
-    fun cycleFutureDays() { futureDays = next(FUTURE_DAYS, futureDays); prefs.edit().putInt("future", futureDays).apply() }
+    private var epgCfgJob: Job? = null
+    /** zmena poctu dnu programu: po chvilce (kdyz uzivatel dolistuje) znovu stahnout program, jinak by se zmena projevila az za hodiny */
+    private fun epgCfgChanged() { epgCfgJob?.cancel(); epgCfgJob = scope.launch { delay(4000); say("Obnovuji program podle nového nastavení"); refresh(force = true, epgOnly = true) } }
+    fun cyclePastHours() { pastHours = next(PAST_HOURS, pastHours); prefs.edit().putInt("past", pastHours).apply(); epgCfgChanged() }
+    fun cycleFutureDays() { futureDays = next(FUTURE_DAYS, futureDays); prefs.edit().putInt("future", futureDays).apply(); epgCfgChanged() }
+    fun cycleArchOff() { archOffMin = next(ARCH_OFFS, archOffMin); Archive.offsetSec = archOffMin * 60L; prefs.edit().putInt("archoff", archOffMin).apply() }
     private fun next(l: List<Int>, v: Int) = l[(l.indexOf(v) + 1) % l.size]
 
     // ---- identifikace prehravace (User-Agent): nektere servery pousti jen prehravace, ktere znaji ----

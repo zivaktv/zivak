@@ -10,6 +10,9 @@ import java.util.TimeZone
  * Zapis u kanalu: typ, pocet dni, dalsi udaje oddelene znakem \u001F. Nic se nikam jinam nevola.
  */
 object Archive {
+    /** posun casu pro server archivu v sekundach (nastaveni uzivatele, kdyz server cas cte jinak nez program) */
+    @Volatile var offsetSec = 0L
+
     private const val SEP = '\u001F'
 
     fun xc(days: Int, id: String, tz: String) = listOf("xc", days, id, tz).joinToString(SEP.toString())
@@ -46,6 +49,36 @@ object Archive {
             else -> if (src.isNotBlank()) fill(src, p.start, p.stop, real, nowSec).let { if (it.startsWith("http://") || it.startsWith("https://")) it else u + it }
                     else u + (if (u.contains('?')) "&" else "?") + "utc=${p.start}&lutc=$nowSec"
         }
+    }
+
+    /** vsechny zname tvary adresy archivu Xtream, zkousi se postupne, kdyz server prvni odmitne */
+    fun xcVariants(live: String, id: String, start: Long, durSec: Long, tz: String): List<String> {
+        val i = live.indexOf("/live/"); if (i < 0 || id.isEmpty()) return emptyList()
+        val base = live.substring(0, i); val rest = live.substring(i + 6).substringBefore('?').split('/')
+        if (rest.size < 3) return emptyList()
+        val ext = rest.last().substringAfterLast('.', "ts")
+        val fmt = SimpleDateFormat("yyyy-MM-dd:HH-mm", Locale.US)
+        fmt.timeZone = try { if (tz.isNotBlank()) TimeZone.getTimeZone(tz) else TimeZone.getDefault() } catch (_: Exception) { TimeZone.getDefault() }
+        val min = ((durSec + 59) / 60).coerceAtLeast(1)
+        val st = fmt.format(Date(start * 1000))
+        val other = if (ext == "ts") "m3u8" else "ts"
+        return listOf(
+            "$base/timeshift/${rest[0]}/${rest[1]}/$min/$st/$id.$ext",
+            "$base/streaming/timeshift.php?username=${rest[0]}&password=${rest[1]}&stream=$id&start=$st&duration=$min",
+            "$base/timeshift/${rest[0]}/${rest[1]}/$min/$st/$id.$other",
+            "$base/streaming/timeshift.php?username=${rest[0]}&password=${rest[1]}&stream=$id&start=${st.replace(':', ' ')}&duration=$min")
+    }
+
+    /** adresa pro vypis do zaznamu bez hesla a serveru */
+    fun mask(u: String) = u.replace(Regex("^https?://[^/]+"), "server").replace(Regex("(/timeshift/)[^/]+/[^/]+/"), "$1***/***/").replace(Regex("(username|password)=[^&]*"), "$1=***")
+
+    fun variants(ch: Ch, p0: Prog, nowSec: Long): List<String> {
+        val p = if (offsetSec == 0L) p0 else p0.copy(start = p0.start + offsetSec, stop = p0.stop + offsetSec)
+        val f = ch.arch.split(SEP)
+        if (f[0] != "xc") return url(ch, p, nowSec)?.let { listOf(it) } ?: emptyList()
+        val dur = (p.stop - p.start).coerceAtLeast(60)
+        val real = if (p.stop > nowSec) (nowSec - p.start + 60).coerceAtLeast(60) else dur
+        return xcVariants(ch.url, f.getOrNull(2).orEmpty(), p.start, real, f.getOrNull(3).orEmpty())
     }
 
     private fun xcUrl(live: String, id: String, start: Long, durSec: Long, tz: String): String? {

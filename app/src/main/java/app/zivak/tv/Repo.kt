@@ -189,7 +189,8 @@ class Repo(private val ctx: Context) {
             names += Names.norm(b.raw.name)
             tw[b.id]?.epg?.let { manual += it }
         }
-        val t = now(); val lo = t - pastH * 3600L - 12 * 3600; val hi = t + futureD * 86400L + 12 * 3600   // rezerva na posun casu
+        val archD = if (s.kind == Kind.XTREAM) base.filter { it.src.id == s.id && it.raw.arch.startsWith("xc") }.maxOfOrNull { it.raw.arch.split('\u001F').getOrNull(1)?.toIntOrNull() ?: 7 } ?: 0 else 0
+        val t = now(); val lo = t - maxOf(pastH, archD * 24) * 3600L - 12 * 3600; val hi = t + futureD * 86400L + 12 * 3600   // rezerva na posun casu
         val w = edb.writableDatabase
         var n = 0; var fail: Exception? = null; var chans = 0
         val had = w.rawQuery("SELECT 1 FROM epgch WHERE src=? LIMIT 1", arrayOf("${s.id}")).use { it.moveToFirst() }
@@ -239,23 +240,59 @@ class Repo(private val ctx: Context) {
         Log.i("PROGRAM", "#${s.id}: $chans kanálů v souboru, $n pořadů uloženo, ${now() - t} s" + (fail?.let { " CHYBA ${Net.explain(it)}" } ?: ""))
         try {
             val f = java.text.SimpleDateFormat("dd.MM. HH:mm", java.util.Locale.US)
-            edb.readableDatabase.rawQuery("SELECT MIN(start),MAX(stop),COUNT(*) FROM prog", null).use { c ->
-                if (c.moveToFirst()) Log.i("PROGRAM", "v databázi po načtení: od ${f.format(java.util.Date(c.getLong(0) * 1000))} do ${f.format(java.util.Date(c.getLong(1) * 1000))}, ${c.getLong(2)} pořadů, zachováno ze starého ${keep.values.sumOf { it.size }}")
+            edb.readableDatabase.rawQuery("SELECT MIN(p.start),MAX(p.stop),COUNT(*) FROM prog p JOIN epgch e ON e.cid=p.cid WHERE e.src=?", arrayOf("${s.id}")).use { c ->
+                if (c.moveToFirst()) Log.i("PROGRAM", "#${s.id} v databázi po načtení: od ${f.format(java.util.Date(c.getLong(0) * 1000))} do ${f.format(java.util.Date(c.getLong(1) * 1000))}, ${c.getLong(2)} pořadů, zachováno ze starého ${keep.values.sumOf { it.size }}")
             }
         } catch (_: Throwable) {}
         val err = fail?.let { Net.explain(it) }.orEmpty()
         mark(s.id) { if (err.isEmpty()) put("lastepg", now()); put("epgerr", err) }
     }
 
+    /** vlastni archiv programu: server dava program i za minulost jen pres tuto vec, ne v xmltv; stahuje se jen pro kanaly s archivem a ne cesteji nez za 12 h */
+    private fun backfillArchive(s: Source, force: Boolean) {
+        if (s.kind != Kind.XTREAM) return
+        val sp = ctx.getSharedPreferences("backfill", Context.MODE_PRIVATE)
+        if (!force && now() - sp.getLong("s${s.id}", 0L) < 12 * 3600) return
+        val m = matches(true)
+        val todo = LinkedHashMap<Long, Pair<String, Int>>()      // cid -> (stream id, dny archivu)
+        for (b in base()) {
+            if (b.src.id != s.id || !b.raw.arch.startsWith("xc")) continue
+            val f = b.raw.arch.split('\u001F')
+            val cid = m[b.id]?.cid ?: continue
+            if (cid !in todo && f.size > 2 && f[2].isNotEmpty()) todo[cid] = f[2] to (f[1].toIntOrNull() ?: 7)
+        }
+        if (todo.isEmpty()) return
+        val t = now(); var done = 0; var added = 0; var failed = 0
+        val w = edb.writableDatabase
+        for ((cid, v) in todo) {
+            if ((failed >= 5 && done == 0) || failed >= 15 || now() - t > 180) break          // server tohle nezna, nebo to trva moc dlouho: dal nezkouset (zbytek se doplni pri dalsi obnove)
+            val list = try { Xtream.pastEpg(s, v.first) } catch (e: Exception) { failed++; Log.i("PROGRAM", "#${s.id} archiv programu CHYBA ${Net.explain(e)}"); continue }
+            val past = list.filter { it.start < t && it.stop > t - v.second * 86400L }
+            if (past.isEmpty()) continue
+            val lo = past.minOf { it.start }; val hi = past.maxOf { it.stop }
+            w.beginTransactionNonExclusive()
+            try {
+                w.execSQL("DELETE FROM prog WHERE cid=? AND start>=? AND start<?", arrayOf<Any>(cid, lo, minOf(hi, t)))
+                val ins = w.compileStatement("INSERT INTO prog VALUES(?,?,?,?,?)")
+                for (p in past) { ins.bindLong(1, cid); ins.bindLong(2, p.start); ins.bindLong(3, p.stop); ins.bindString(4, p.title); ins.bindString(5, p.desc); ins.executeInsert(); added++ }
+                w.setTransactionSuccessful()
+            } finally { w.endTransaction() }
+            done++
+        }
+        sp.edit().putLong("s${s.id}", now()).apply()
+        dirty(epg = true)
+        Log.i("PROGRAM", "#${s.id}: program z archivu serveru: $done kanálů, $added pořadů, ${now() - t} s")
+    }
+
     /**
      * Obnovi zdroje. force = hned vsechno; jinak jen to, co je starsi nez hours.
      * Vraci true, kdyz se neco stahovalo.
      */
-    suspend fun refresh(only: Long? = null, force: Boolean, hours: Int, pastH: Int, futureD: Int, progress: suspend (String) -> Unit = {}): Boolean = refreshLock.withLock {
+    suspend fun refresh(only: Long? = null, force: Boolean, hours: Int, pastH: Int, futureD: Int, epgOnly: Boolean = false, progress: suspend (String) -> Unit = {}): Boolean = refreshLock.withLock {
         var did = false
         val max = hours * 3600L
         val todo = io { sourcesNow() }.filter { it.enabled && (only == null || it.id == only) }
-        for (s in todo) if (s.kind != Kind.XMLTV && (force || now() - s.lastList > max)) {
+        for (s in todo) if (!epgOnly && s.kind != Kind.XMLTV && (force || now() - s.lastList > max)) {
             if (!force && s.error.isNotEmpty() && now() - s.lastTry < 900) continue
             did = true
             progress("Stahuji kanály: ${s.title()}")
@@ -271,9 +308,13 @@ class Repo(private val ctx: Context) {
             progress("Stahuji program: ${s.title()}")
             Log.i("PROGRAM", "#${s.id}: obnova programu (${if (force) "vynucená" else "podle času"}), naposledy před ${if (s.lastEpg == 0L) "nikdy" else "${(now() - s.lastEpg) / 60} min"}")
             io { try { loadEpg(s, pastH, futureD) } catch (e: Exception) { Log.i("PROGRAM", "#${s.id} CHYBA ${Net.explain(e)}"); mark(s.id) { put("epgerr", Net.explain(e)) } } }
+            if (s.kind == Kind.XTREAM) { progress("Stahuji program z archivu: ${s.title()}"); io { try { backfillArchive(s, force && s.lastEpg == 0L) } catch (e: Exception) { Log.i("PROGRAM", "#${s.id} archiv programu CHYBA ${Net.explain(e)}") } } }
         }
         did
     }
+
+    /** nejvic dni archivu u nejakeho kanalu (kvuli tomu, kolik dni zpet nabidnout v mrizce) */
+    fun archDays(): Int = try { base().maxOfOrNull { b -> if (b.raw.arch.startsWith("xc")) (b.raw.arch.split('\u001F').getOrNull(1)?.toIntOrNull() ?: 7) else 0 } ?: 0 } catch (_: Exception) { 0 }
 
     private fun now() = System.currentTimeMillis() / 1000
 
